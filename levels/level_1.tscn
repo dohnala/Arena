@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://cq5jdsmv2c168"]
 
-[ext_resource type="Material" uid="uid://crhw665uqpnj0" path="res://materials/grid_tile_material.tres" id="1_3hls8"]
+[ext_resource type="Material" uid="uid://crhw665uqpnj0" path="res://assets/materials/grid_tile_material.tres" id="1_3hls8"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_bottom"]
 size = Vector3(30, 6, 1)
