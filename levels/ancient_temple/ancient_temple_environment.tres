@@ -1,0 +1,17 @@
+[gd_resource type="Environment" format=3 uid="uid://djlyxyo4ytj6n"]
+
+[resource]
+background_mode = 1
+background_color = Color(0.03, 0.02, 0.04, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.34, 0.3, 0.42, 1)
+ambient_light_energy = 0.6
+tonemap_mode = 2
+tonemap_white = 6.0
+glow_enabled = true
+glow_intensity = 0.8
+glow_bloom = 0.05
+glow_hdr_threshold = 0.9
+adjustment_enabled = true
+adjustment_contrast = 1.15
+adjustment_saturation = 1.3

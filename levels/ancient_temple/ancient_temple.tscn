@@ -4,6 +4,7 @@
 [ext_resource type="Material" path="res://levels/ancient_temple/materials/ancient_floor_inlay_material.tres" id="3_inlay"]
 [ext_resource type="Material" path="res://levels/ancient_temple/materials/ancient_floor_painted_material.tres" id="3_painted"]
 [ext_resource type="Texture2D" uid="uid://4kacw2t6778s" path="res://levels/ancient_temple/textures/floor_grime.png" id="4_grime"]
+[ext_resource type="Environment" uid="uid://djlyxyo4ytj6n" path="res://levels/ancient_temple/ancient_temple_environment.tres" id="5_env"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_j20yj"]
 size = Vector3(32, 2, 32)
@@ -16,6 +17,8 @@ size = Vector2(28, 3)
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_painted"]
 size = Vector2(10, 10)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_xww68"]
 
 [node name="AncientTemple" type="Node3D" unique_id=1668085404]
 
@@ -71,3 +74,47 @@ surface_material_override/0 = ExtResource("3_inlay")
 size = Vector3(32, 1, 32)
 texture_albedo = ExtResource("4_grime")
 cull_mask = 2
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1057999737]
+environment = ExtResource("5_env")
+
+[node name="Lighting" type="Node3D" parent="." unique_id=1566220101]
+
+[node name="MoonLight" type="DirectionalLight3D" parent="Lighting" unique_id=388823836]
+transform = Transform3D(-0.7071067, -0.49999994, 0.49999994, 0, 0.7071067, 0.7071067, -0.7071067, 0.49999994, -0.49999994, 0, 10, 0)
+light_color = Color(0.8, 0.76, 0.9, 1)
+shadow_enabled = true
+
+[node name="TorchNW" type="OmniLight3D" parent="Lighting" unique_id=237522041]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11, 2, -11)
+light_color = Color(1, 0.62, 0.3, 1)
+light_energy = 4.5
+shadow_enabled = true
+omni_range = 8.0
+
+[node name="TorchNE" type="OmniLight3D" parent="Lighting" unique_id=1525749135]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11, 2, -11)
+light_color = Color(1, 0.62, 0.3, 1)
+light_energy = 4.5
+shadow_enabled = true
+omni_range = 8.0
+
+[node name="TorchSW" type="OmniLight3D" parent="Lighting" unique_id=572780362]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11, 2, 11)
+light_color = Color(1, 0.62, 0.3, 1)
+light_energy = 4.5
+shadow_enabled = true
+omni_range = 8.0
+
+[node name="TorchSE" type="OmniLight3D" parent="Lighting" unique_id=225393264]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7, 2, 4)
+light_color = Color(1, 0.62, 0.3, 1)
+light_energy = 4.5
+shadow_enabled = true
+omni_range = 8.0
+
+[node name="CSGBox3D" type="CSGBox3D" parent="." unique_id=962783265]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, 0.5, 0)
+use_collision = true
+size = Vector3(2, 1, 4)
+material = SubResource("StandardMaterial3D_xww68")
