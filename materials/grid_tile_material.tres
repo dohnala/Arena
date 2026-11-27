@@ -1,0 +1,8 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://crhw665uqpnj0"]
+
+[ext_resource type="Texture2D" uid="uid://dwycdwap6exib" path="res://textures/grid_tile.png" id="1_8v0a2"]
+
+[resource]
+albedo_texture = ExtResource("1_8v0a2")
+uv1_triplanar = true
+uv1_world_triplanar = true

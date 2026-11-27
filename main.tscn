@@ -1,0 +1,30 @@
+[gd_scene format=3 uid="uid://tyse2tx75n1j"]
+
+[ext_resource type="PackedScene" uid="uid://cq5jdsmv2c168" path="res://level_1.tscn" id="1_0xm2m"]
+[ext_resource type="PackedScene" uid="uid://bgov6kxis7sch" path="res://player.tscn" id="1_ig7tw"]
+[ext_resource type="Script" uid="uid://cm04yt77x02h2" path="res://camera_follow.gd" id="3_h2yge"]
+
+[node name="Main" type="Node" unique_id=471979406]
+
+[node name="Level_1" parent="." unique_id=1945757510 instance=ExtResource("1_0xm2m")]
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=1395575763]
+transform = Transform3D(-0.7071067, -0.49999994, 0.49999994, 0, 0.7071067, 0.7071067, -0.7071067, 0.49999994, -0.49999994, 0, 10, 0)
+shadow_enabled = true
+
+[node name="Player" parent="." unique_id=592812842 instance=ExtResource("1_ig7tw")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+
+[node name="CameraRig" type="Node3D" parent="." unique_id=485490524 node_paths=PackedStringArray("target")]
+script = ExtResource("3_h2yge")
+target = NodePath("../Player")
+follow_speed = 8.0
+
+[node name="CameraPivot" type="Marker3D" parent="CameraRig" unique_id=1915485013]
+transform = Transform3D(0.70710677, 0, 0.70710677, 0, 1, 0, -0.70710677, 0, 0.70710677, 0, 0, 0)
+
+[node name="Camera3D" type="Camera3D" parent="CameraRig/CameraPivot" unique_id=1290874567]
+transform = Transform3D(1, 0, 0, 0, 0.64278764, 0.76604444, 0, -0.76604444, 0.64278764, 0, 25, 20)
+fov = 25.0
+near = 0.1
+far = 200.0
