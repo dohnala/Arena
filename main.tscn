@@ -14,6 +14,8 @@ shadow_enabled = true
 
 [node name="Player" parent="." unique_id=592812842 instance=ExtResource("1_ig7tw")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+dash_distance = 6.0
+dash_duration = 0.25
 
 [node name="CameraRig" type="Node3D" parent="." unique_id=485490524 node_paths=PackedStringArray("target")]
 script = ExtResource("3_h2yge")
