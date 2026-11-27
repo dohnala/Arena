@@ -6,7 +6,7 @@ extends CharacterBody3D
 
 var target_velocity = Vector3.ZERO
 
-func _physics_process(delta):
+func _physics_process(_delta):
 	var input_direction = Vector2.ZERO
 	var direction = Vector3.ZERO
 
