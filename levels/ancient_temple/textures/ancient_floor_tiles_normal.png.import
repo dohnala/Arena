@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b8ewei2axr2sq"
-path="res://.godot/imported/laurel_emblem_flat.png-b76cf2591eb87ac2ea94d1266c882414.ctex"
+uid="uid://d11ybolsbv00d"
+path="res://.godot/imported/ancient_floor_tiles_normal.png-7c8dba2e585912da12e6531ddc6e2280.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://levels/ancient_temple/textures/laurel_emblem_flat.png"
-dest_files=["res://.godot/imported/laurel_emblem_flat.png-b76cf2591eb87ac2ea94d1266c882414.ctex"]
+source_file="res://levels/ancient_temple/textures/ancient_floor_tiles_normal.png"
+dest_files=["res://.godot/imported/ancient_floor_tiles_normal.png-7c8dba2e585912da12e6531ddc6e2280.ctex"]
 
 [params]
 

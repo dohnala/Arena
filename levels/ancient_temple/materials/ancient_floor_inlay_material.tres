@@ -3,10 +3,14 @@
 [ext_resource type="Shader" path="res://assets/shaders/floor_inlay.gdshader" id="1_shader"]
 [ext_resource type="Texture2D" path="res://levels/ancient_temple/textures/ancient_floor_tiles_painted.png" id="2_tiles"]
 [ext_resource type="Texture2D" path="res://levels/ancient_temple/textures/floor_ornament_center.png" id="3_ornament"]
+[ext_resource type="Texture2D" path="res://levels/ancient_temple/textures/ancient_floor_tiles_painted_normal.png" id="4_normal"]
 
 [resource]
 shader = ExtResource("1_shader")
 shader_parameter/tiles_texture = ExtResource("2_tiles")
+shader_parameter/tiles_normal = ExtResource("4_normal")
 shader_parameter/ornament_texture = ExtResource("3_ornament")
 shader_parameter/tiles_repeat_m = 4.0
 shader_parameter/roughness = 0.9
+shader_parameter/normal_scale = 0.4
+shader_parameter/ornament_flatten = 0.6
