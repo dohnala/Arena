@@ -1,10 +1,11 @@
 [gd_scene format=3 uid="uid://bes46ccaocs3d"]
 
 [ext_resource type="Material" uid="uid://ccsbghrljckwd" path="res://levels/ancient_temple/materials/ancient_floor_material.tres" id="1_floor"]
-[ext_resource type="Material" path="res://levels/ancient_temple/materials/ancient_floor_inlay_material.tres" id="3_inlay"]
+[ext_resource type="Material" uid="uid://2uorvo5qkwi1" path="res://levels/ancient_temple/materials/ancient_floor_inlay_material.tres" id="3_inlay"]
 [ext_resource type="Material" path="res://levels/ancient_temple/materials/ancient_floor_painted_material.tres" id="3_painted"]
 [ext_resource type="Texture2D" uid="uid://4kacw2t6778s" path="res://levels/ancient_temple/textures/floor_grime.png" id="4_grime"]
 [ext_resource type="Environment" uid="uid://djlyxyo4ytj6n" path="res://levels/ancient_temple/ancient_temple_environment.tres" id="5_env"]
+[ext_resource type="Material" path="res://levels/ancient_temple/materials/gold_border_material.tres" id="6_gold"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_j20yj"]
 size = Vector3(32, 2, 32)
@@ -17,6 +18,9 @@ size = Vector2(28, 3)
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_painted"]
 size = Vector2(10, 10)
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_border"]
+size = Vector2(1, 1)
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_xww68"]
 
@@ -63,17 +67,75 @@ cast_shadow = 0
 mesh = SubResource("PlaneMesh_v0mi2")
 surface_material_override/0 = ExtResource("3_painted")
 
-[node name="Ornament" type="MeshInstance3D" parent="Floor" unique_id=692378495]
+[node name="Decals" type="Node3D" parent="Floor" unique_id=1526770629]
+
+[node name="Ornament" type="MeshInstance3D" parent="Floor/Decals" unique_id=692378495]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.005, 0)
 layers = 3
 cast_shadow = 0
 mesh = SubResource("PlaneMesh_painted")
 surface_material_override/0 = ExtResource("3_inlay")
 
-[node name="Dirt" type="Decal" parent="Floor" unique_id=364409403]
+[node name="Dirt" type="Decal" parent="Floor/Decals" unique_id=364409403]
 size = Vector3(32, 1, 32)
 texture_albedo = ExtResource("4_grime")
 cull_mask = 2
+
+[node name="GoldBorder1" type="MeshInstance3D" parent="Floor/Decals" unique_id=1097261520]
+transform = Transform3D(22.625, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.01, 11.5)
+layers = 3
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_border")
+surface_material_override/0 = ExtResource("6_gold")
+
+[node name="GoldBorder2" type="MeshInstance3D" parent="Floor/Decals" unique_id=1256850200]
+transform = Transform3D(-28, 0, 1.509958e-07, 0, 1, 0, -4.2278825e-06, 0, -1, 0, 0.01, 13.5)
+layers = 3
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_border")
+surface_material_override/0 = ExtResource("6_gold")
+
+[node name="GoldBorder3" type="MeshInstance3D" parent="Floor/Decals" unique_id=302950481]
+transform = Transform3D(-22.625, 0, -1.509958e-07, 0, 1, 0, 3.41628e-06, 0, -1, -1.7053026e-13, 0.01, -11.5)
+layers = 3
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_border")
+surface_material_override/0 = ExtResource("6_gold")
+
+[node name="GoldBorder4" type="MeshInstance3D" parent="Floor/Decals" unique_id=1769439307]
+transform = Transform3D(28, 0, -2.3841856e-07, 0, 1, 0, 6.67572e-06, 0, 1, 0, 0.01, -13.5)
+layers = 3
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_border")
+surface_material_override/0 = ExtResource("6_gold")
+
+[node name="GoldBorder5" type="MeshInstance3D" parent="Floor/Decals" unique_id=170746357]
+transform = Transform3D(-9.616506e-07, 0, -1, 0, 1, 0, 22, 0, -4.371139e-08, -11.5, 0.01, 0)
+layers = 3
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_border")
+surface_material_override/0 = ExtResource("6_gold")
+
+[node name="GoldBorder6" type="MeshInstance3D" parent="Floor/Decals" unique_id=1786787903]
+transform = Transform3D(5.4518014e-06, 0, 1, 0, 1, 0, -28, 0, 1.9470718e-07, -13.5, 0.01, 0)
+layers = 3
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_border")
+surface_material_override/0 = ExtResource("6_gold")
+
+[node name="GoldBorder7" type="MeshInstance3D" parent="Floor/Decals" unique_id=1348725002]
+transform = Transform3D(-9.616506e-07, 0, 1, 0, 1, 0, -22, 0, -4.371139e-08, 11.5, 0.01, 0)
+layers = 3
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_border")
+surface_material_override/0 = ExtResource("6_gold")
+
+[node name="GoldBorder8" type="MeshInstance3D" parent="Floor/Decals" unique_id=916910189]
+transform = Transform3D(-3.0039637e-06, 0, -1, 0, 1, 0, 28, 0, -1.0728441e-07, 13.5, 0.01, 0)
+layers = 3
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_border")
+surface_material_override/0 = ExtResource("6_gold")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1057999737]
 environment = ExtResource("5_env")

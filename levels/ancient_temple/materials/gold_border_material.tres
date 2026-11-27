@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://assets/shaders/floor_border_strip.gdshader" id="1_shader"]
+[ext_resource type="Texture2D" path="res://levels/ancient_temple/textures/gold_border.png" id="2_tex"]
+
+[resource]
+shader = ExtResource("1_shader")
+shader_parameter/strip_texture = ExtResource("2_tex")
+shader_parameter/repeat_length_m = 16.0
+shader_parameter/roughness = 0.9

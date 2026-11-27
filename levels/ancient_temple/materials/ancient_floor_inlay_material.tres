@@ -1,11 +1,12 @@
-[gd_resource type="ShaderMaterial" format=3]
+[gd_resource type="ShaderMaterial" format=3 uid="uid://2uorvo5qkwi1"]
 
-[ext_resource type="Shader" path="res://assets/shaders/floor_inlay.gdshader" id="1_shader"]
-[ext_resource type="Texture2D" path="res://levels/ancient_temple/textures/ancient_floor_tiles_painted.png" id="2_tiles"]
-[ext_resource type="Texture2D" path="res://levels/ancient_temple/textures/floor_ornament_center.png" id="3_ornament"]
-[ext_resource type="Texture2D" path="res://levels/ancient_temple/textures/ancient_floor_tiles_painted_normal.png" id="4_normal"]
+[ext_resource type="Shader" uid="uid://m0aig5jn63do" path="res://assets/shaders/floor_inlay.gdshader" id="1_shader"]
+[ext_resource type="Texture2D" uid="uid://dwg6cvmneett4" path="res://levels/ancient_temple/textures/ancient_floor_tiles_painted.png" id="2_tiles"]
+[ext_resource type="Texture2D" uid="uid://csovu51qni04s" path="res://levels/ancient_temple/textures/floor_ornament_center.png" id="3_ornament"]
+[ext_resource type="Texture2D" uid="uid://dakfgeqsv6w37" path="res://levels/ancient_temple/textures/ancient_floor_tiles_painted_normal.png" id="4_normal"]
 
 [resource]
+render_priority = 0
 shader = ExtResource("1_shader")
 shader_parameter/tiles_texture = ExtResource("2_tiles")
 shader_parameter/tiles_normal = ExtResource("4_normal")
