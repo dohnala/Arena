@@ -1,7 +1,7 @@
-[gd_resource type="ShaderMaterial" format=3]
+[gd_resource type="ShaderMaterial" format=3 uid="uid://d4e1i4ultklq7"]
 
-[ext_resource type="Shader" path="res://assets/shaders/backdrop_card.gdshader" id="1_shader"]
-[ext_resource type="Texture2D" path="res://levels/ancient_temple/textures/temple_backdrop.png" id="2_tex"]
+[ext_resource type="Shader" uid="uid://4x5jauvdxoxp" path="res://assets/shaders/backdrop_card.gdshader" id="1_shader"]
+[ext_resource type="Texture2D" uid="uid://bbhwbk2olkup4" path="res://levels/ancient_temple/textures/temple_backdrop.png" id="2_tex"]
 
 [resource]
 render_priority = 0
