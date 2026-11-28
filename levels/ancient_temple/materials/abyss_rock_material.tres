@@ -1,0 +1,20 @@
+[gd_resource type="ShaderMaterial" format=3 uid="uid://byufng2y682qg"]
+
+[ext_resource type="Shader" uid="uid://qo23t1fkguoh" path="res://assets/shaders/abyss_fade.gdshader" id="1_shader"]
+[ext_resource type="Texture2D" uid="uid://drq03lojvgmdl" path="res://levels/ancient_temple/textures/abyss_rock.png" id="2_rock"]
+[ext_resource type="Texture2D" uid="uid://k075lhu655w7" path="res://levels/ancient_temple/textures/wall_stones_grid.png" id="3_edge"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_shader")
+shader_parameter/rock_texture = ExtResource("2_rock")
+shader_parameter/repeat_m = 8.0
+shader_parameter/top_height = 0.0
+shader_parameter/fade_depth_m = 15.0
+shader_parameter/top_brightness = 0.250000011875
+shader_parameter/fade_curve = 1.50000006473023
+shader_parameter/edge_texture = ExtResource("3_edge")
+shader_parameter/use_edge = true
+shader_parameter/edge_repeat_m = 8.0
+shader_parameter/edge_band_m = 1.0
+shader_parameter/edge_blend_m = 1.0

@@ -114,6 +114,44 @@ static func import_prop(source_glb: String, prop_dir: String, prop_name: String,
 	return OK
 
 
+## Fits the prop scene's single collision box to its MAIN MASS: only parts of
+## the model higher than `min_height_m` count for the footprint, so scattered
+## low rubble around the base doesn't block the player. The box still spans
+## from the floor to the top of the model. Returns the box (in prop space).
+static func fit_mass_collision(scene_path: String, min_height_m: float) -> AABB:
+	var packed: PackedScene = load(scene_path)
+	var root := packed.instantiate()
+	var model := root.get_node("Model") as MeshInstance3D
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	var top := 0.0
+	for s in model.mesh.get_surface_count():
+		for v in model.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+			var p: Vector3 = model.transform * v
+			top = max(top, p.y)
+			if p.y < min_height_m:
+				continue
+			lo = Vector2(min(lo.x, p.x), min(lo.y, p.z))
+			hi = Vector2(max(hi.x, p.x), max(hi.y, p.z))
+	root.free()
+	var box := AABB(Vector3(lo.x, 0.0, lo.y), Vector3(hi.x - lo.x, top, hi.y - lo.y))
+
+	var text := FileAccess.get_file_as_string(scene_path)
+	var re := RegEx.new()
+	re.compile("size = Vector3\\([^)]*\\)")
+	text = re.sub(text, "size = Vector3(%.3f, %.3f, %.3f)" % [box.size.x, box.size.y, box.size.z])
+	# Rewrite the collision node (always the last node the importer writes).
+	var at := text.find("[node name=\"CollisionShape3D\"")
+	if at >= 0:
+		text = text.substr(0, at)
+	var centre := box.get_center()
+	text += "[node name=\"CollisionShape3D\" type=\"CollisionShape3D\" parent=\".\"]\n"
+	text += "transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, %.4f, %.4f, %.4f)\n" % [centre.x, centre.y, centre.z]
+	text += "shape = SubResource(\"BoxShape3D_prop\")\n"
+	_write_text(scene_path, text)
+	return box
+
+
 ## Reads extensionsRequired from the GLB's JSON chunk.
 static func _required_extensions(glb_path: String) -> Array:
 	var f := FileAccess.open(glb_path, FileAccess.READ)

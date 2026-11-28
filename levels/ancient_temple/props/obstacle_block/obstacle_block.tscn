@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://levels/ancient_temple/props/obstacle_block/obstacle_block_mesh.res" id="1_mesh"]
+[ext_resource type="Material" path="res://levels/ancient_temple/props/obstacle_block/materials/obstacle_block_material.tres" id="2_mat"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_prop"]
+size = Vector3(5.618, 3.000, 3.766)
+
+[node name="ObstacleBlock" type="StaticBody3D"]
+
+[node name="Model" type="MeshInstance3D" parent="."]
+transform = Transform3D(7.1142, 0, 0, 0, 7.1142, 0, 0, 0, 7.1142, -0.0000, 1.5000, -0.0000)
+mesh = ExtResource("1_mesh")
+surface_material_override/0 = ExtResource("2_mat")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.0198, 1.5000, 0.1725)
+shape = SubResource("BoxShape3D_prop")

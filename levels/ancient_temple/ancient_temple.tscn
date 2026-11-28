@@ -11,7 +11,11 @@
 [ext_resource type="PackedScene" uid="uid://dsu54na6cmdo2" path="res://levels/ancient_temple/props/vase/vase.tscn" id="9_vase"]
 [ext_resource type="PackedScene" path="res://levels/ancient_temple/props/door_closed/door_closed.tscn" id="12_7yx68"]
 [ext_resource type="PackedScene" path="res://levels/ancient_temple/props/stone_wall/stone_wall.tscn" id="12_stone_wall"]
+[ext_resource type="PackedScene" path="res://levels/ancient_temple/props/obstacle_ruin/obstacle_ruin.tscn" id="13_ar1na"]
 [ext_resource type="PackedScene" path="res://levels/ancient_temple/props/banner/banner.tscn" id="14_banner"]
+[ext_resource type="PackedScene" path="res://levels/ancient_temple/props/obstacle_block/obstacle_block.tscn" id="14_y2go8"]
+[ext_resource type="Material" uid="uid://byufng2y682qg" path="res://levels/ancient_temple/materials/abyss_rock_material.tres" id="15_abyss"]
+[ext_resource type="Material" path="res://levels/ancient_temple/materials/temple_backdrop_material.tres" id="17_backdrop"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_j20yj"]
 size = Vector3(32, 2, 32)
@@ -33,6 +37,12 @@ size = Vector3(1, 2, 32)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_7yx68"]
 size = Vector3(1, 2, 32)
+
+[sub_resource type="BoxMesh" id="BoxMesh_bottom"]
+size = Vector3(32, 20, 32)
+
+[sub_resource type="QuadMesh" id="QuadMesh_backdrop"]
+size = Vector2(80, 40)
 
 [node name="AncientTemple" type="Node3D" unique_id=1668085404]
 
@@ -229,6 +239,12 @@ transform = Transform3D(-0.8660254, 0, -0.5000001, 0, 1, 0, 0.5000001, 0, -0.866
 [node name="Vase3" parent="Props" unique_id=728947988 instance=ExtResource("9_vase")]
 transform = Transform3D(0.49999997, 0, 0.8660253, 0, 1, 0, -0.8660253, 0, 0.49999997, 13, 0, -15)
 
+[node name="ObstacleRuin" parent="Props" unique_id=1917630329 instance=ExtResource("13_ar1na")]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 8, 0, 6)
+
+[node name="ObstacleBlock" parent="Props" unique_id=703235129 instance=ExtResource("14_y2go8")]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, -7, 0, -6)
+
 [node name="Walls" type="Node3D" parent="." unique_id=1560439492]
 
 [node name="Wall1" parent="Walls" unique_id=74673599 instance=ExtResource("12_stone_wall")]
@@ -275,16 +291,16 @@ transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 0, 1
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Walls/CollisionWall2" unique_id=1792165216]
 shape = SubResource("BoxShape3D_7yx68")
 
-[node name="Banner1" parent="." unique_id=1844375239 instance=ExtResource("14_banner")]
+[node name="Banner1" parent="Walls" unique_id=1844375239 instance=ExtResource("14_banner")]
 transform = Transform3D(1.4, 0, 0, 0, 1.4, 0, 0, 0, 1.4, 0, 5.6, -16)
 
-[node name="Banner2" parent="." unique_id=1025163963 instance=ExtResource("14_banner")]
+[node name="Banner2" parent="Walls" unique_id=1025163963 instance=ExtResource("14_banner")]
 transform = Transform3D(1.4, 0, 0, 0, 1.4, 0, 0, 0, 1.4, 12, 5.6, -16)
 
-[node name="Banner3" parent="." unique_id=555410850 instance=ExtResource("14_banner")]
+[node name="Banner3" parent="Walls" unique_id=555410850 instance=ExtResource("14_banner")]
 transform = Transform3D(-6.119594e-08, 0, 1.4, 0, 1.4, 0, -1.4, 0, -6.119594e-08, -16, 5.6, 10)
 
-[node name="Banner4" parent="." unique_id=1772253722 instance=ExtResource("14_banner")]
+[node name="Banner4" parent="Walls" unique_id=1772253722 instance=ExtResource("14_banner")]
 transform = Transform3D(-6.119594e-08, 0, 1.4, 0, 1.4, 0, -1.4, 0, -6.119594e-08, -16, 5.6, -2)
 
 [node name="Entrance2" type="Node3D" parent="." unique_id=1165044190]
@@ -296,3 +312,17 @@ transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, -16,
 
 [node name="DoorClosed" parent="Entrance1" unique_id=2067880162 instance=ExtResource("12_7yx68")]
 transform = Transform3D(-1, 0, 1.509958e-07, 0, 1, 0, -1.509958e-07, 0, -1, 6, 0, -16)
+
+[node name="Bottom" type="Node3D" parent="." unique_id=1251986220]
+
+[node name="Mass" type="MeshInstance3D" parent="Bottom" unique_id=914200844]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -10.01, 0)
+cast_shadow = 0
+mesh = SubResource("BoxMesh_bottom")
+surface_material_override/0 = ExtResource("15_abyss")
+
+[node name="Backdrop" type="MeshInstance3D" parent="Bottom" unique_id=1083238205]
+transform = Transform3D(0.5, -0.66341394, 0.55667039, 0, 0.64278764, 0.76604444, -0.8660254, -0.38302222, 0.3213938, -27.71, -10, -16)
+cast_shadow = 0
+mesh = SubResource("QuadMesh_backdrop")
+surface_material_override/0 = ExtResource("17_backdrop")

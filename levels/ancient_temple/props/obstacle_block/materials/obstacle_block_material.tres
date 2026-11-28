@@ -1,0 +1,12 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://bv7dd6r8ug4h3"]
+
+[ext_resource type="Texture2D" uid="uid://crqhg8cmksvf1" path="res://levels/ancient_temple/props/obstacle_block/textures/obstacle_block_albedo.png" id="1_albedo"]
+[ext_resource type="Texture2D" uid="uid://2yvfc6ato476" path="res://levels/ancient_temple/props/obstacle_block/textures/obstacle_block_normal.png" id="2_normal"]
+
+[resource]
+albedo_texture = ExtResource("1_albedo")
+roughness = 0.9
+normal_enabled = true
+normal_scale = 0.5
+normal_texture = ExtResource("2_normal")
+texture_filter = 5
