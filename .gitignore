@@ -5,3 +5,6 @@
 # Godot GDExtension hot-reload copies and Windows temp files
 ~*.dll
 *.TMP
+
+# Exported game builds
+/builds/
