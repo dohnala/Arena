@@ -7,6 +7,8 @@
 [ext_resource type="Environment" uid="uid://djlyxyo4ytj6n" path="res://levels/ancient_temple/ancient_temple_environment.tres" id="5_env"]
 [ext_resource type="Material" path="res://levels/ancient_temple/materials/gold_border_material.tres" id="6_gold"]
 [ext_resource type="PackedScene" uid="uid://dfpj61600f7ls" path="res://levels/ancient_temple/props/pedestal/pedestal.tscn" id="7_pedestal"]
+[ext_resource type="PackedScene" path="res://levels/ancient_temple/props/brazier_bowl/brazier_bowl.tscn" id="8_bowl"]
+[ext_resource type="PackedScene" uid="uid://dsu54na6cmdo2" path="res://levels/ancient_temple/props/vase/vase.tscn" id="9_vase"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_j20yj"]
 size = Vector3(32, 2, 32)
@@ -147,41 +149,33 @@ light_color = Color(0.8, 0.76, 0.9, 1)
 shadow_enabled = true
 
 [node name="TorchNW" type="OmniLight3D" parent="Lighting" unique_id=237522041]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11, 2, -11)
-visible = false
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 3.6, -15)
 light_color = Color(1, 0.62, 0.3, 1)
 light_energy = 4.5
-shadow_enabled = true
 omni_range = 8.0
 
 [node name="TorchNE" type="OmniLight3D" parent="Lighting" unique_id=1525749135]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11, 2, -11)
-visible = false
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 3.6, -15)
 light_color = Color(1, 0.62, 0.3, 1)
 light_energy = 4.5
-shadow_enabled = true
 omni_range = 8.0
 
 [node name="TorchSW" type="OmniLight3D" parent="Lighting" unique_id=572780362]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11, 2, 11)
-visible = false
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -15, 3.6, 1)
 light_color = Color(1, 0.62, 0.3, 1)
 light_energy = 4.5
-shadow_enabled = true
 omni_range = 8.0
 
 [node name="TorchSE" type="OmniLight3D" parent="Lighting" unique_id=225393264]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7, 2, 4)
-visible = false
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -15, 3.6, 7)
 light_color = Color(1, 0.62, 0.3, 1)
 light_energy = 4.5
-shadow_enabled = true
 omni_range = 8.0
 
 [node name="Props" type="Node3D" parent="." unique_id=1075142545]
 
 [node name="Pedestal1" parent="Props" unique_id=1277262891 instance=ExtResource("7_pedestal")]
-transform = Transform3D(-8.742278e-08, 0, -2, 0, 2, 0, 2, 0, -8.742278e-08, 9, 0, -15)
+transform = Transform3D(2, 0, -1.1127254e-07, 0, 2, 0, 1.1127254e-07, 0, 2, 9, 0, -15)
 
 [node name="Pedestal2" parent="Props" unique_id=1235857978 instance=ExtResource("7_pedestal")]
 transform = Transform3D(-8.742278e-08, 0, -2, 0, 2, 0, 2, 0, -8.742278e-08, 3, 0, -15)
@@ -190,4 +184,25 @@ transform = Transform3D(-8.742278e-08, 0, -2, 0, 2, 0, 2, 0, -8.742278e-08, 3, 0
 transform = Transform3D(2, 0, 0, 0, 2, 0, 0, 0, 2, -15, 0, 1)
 
 [node name="Pedestal4" parent="Props" unique_id=1002160219 instance=ExtResource("7_pedestal")]
-transform = Transform3D(2, 0, 0, 0, 2, 0, 0, 0, 2, -15, 0, 7)
+transform = Transform3D(-8.742278e-08, 0, -2, 0, 2, 0, 2, 0, -8.742278e-08, -15, 0, 7)
+
+[node name="BrazierBowl1" parent="Props" unique_id=523939032 instance=ExtResource("8_bowl")]
+transform = Transform3D(-2, 0, 1.7484555e-07, 0, 2, 0, -1.7484555e-07, 0, -2, 9, 2.3, -15)
+
+[node name="BrazierBowl2" parent="Props" unique_id=532091197 instance=ExtResource("8_bowl")]
+transform = Transform3D(-8.742278e-08, 0, -2, 0, 2, 0, 2, 0, -8.742278e-08, 3, 2.3, -15)
+
+[node name="BrazierBowl3" parent="Props" unique_id=567223005 instance=ExtResource("8_bowl")]
+transform = Transform3D(2, 0, 0, 0, 2, 0, 0, 0, 2, -15, 2.3, 1)
+
+[node name="BrazierBowl4" parent="Props" unique_id=979485003 instance=ExtResource("8_bowl")]
+transform = Transform3D(-8.742278e-08, 0, -2, 0, 2, 0, 2, 0, -8.742278e-08, -15, 2.3, 7)
+
+[node name="Vase1" parent="Props" unique_id=1926326439 instance=ExtResource("9_vase")]
+transform = Transform3D(-0.86602545, 0, 0.5, 0, 1, 0, -0.5, 0, -0.86602545, -15, 0, -6)
+
+[node name="Vase2" parent="Props" unique_id=1462679051 instance=ExtResource("9_vase")]
+transform = Transform3D(-0.8660254, 0, -0.5000001, 0, 1, 0, 0.5000001, 0, -0.8660254, -15, 0, 14)
+
+[node name="Vase3" parent="Props" unique_id=728947988 instance=ExtResource("9_vase")]
+transform = Transform3D(0.49999997, 0, 0.8660253, 0, 1, 0, -0.8660253, 0, 0.49999997, 13, 0, -15)

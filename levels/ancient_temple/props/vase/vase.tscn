@@ -1,0 +1,18 @@
+[gd_scene format=3 uid="uid://dsu54na6cmdo2"]
+
+[ext_resource type="ArrayMesh" path="res://levels/ancient_temple/props/vase/vase_mesh.res" id="1_mesh"]
+[ext_resource type="Material" path="res://levels/ancient_temple/props/vase/materials/vase_material.tres" id="2_mat"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_prop"]
+size = Vector3(0.646, 1, 0.648)
+
+[node name="Vase" type="StaticBody3D" unique_id=1926326439]
+
+[node name="Model" type="MeshInstance3D" parent="." unique_id=1322254529]
+transform = Transform3D(2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0.5, 0)
+mesh = ExtResource("1_mesh")
+surface_material_override/0 = ExtResource("2_mat")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1753475322]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+shape = SubResource("BoxShape3D_prop")
