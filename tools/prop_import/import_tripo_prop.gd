@@ -14,13 +14,18 @@ const PROP_DIR := "res://levels/ancient_temple/props/vase"
 const PROP_NAME := "vase"
 # Final height in metres (width and depth keep the model's proportions).
 const TARGET_HEIGHT_M := 1.1
+# Optional exact width in metres (0 = keep the model's proportions).
+# Use the same height + width for props that must be interchangeable.
+const TARGET_WIDTH_M := 0.0
+# Turn the model around Y before fitting if Tripo built it sideways (90 / -90 / 180).
+const YAW_DEG := 0.0
 # Material: stone/clay ~0.9 roughness, metallic 0. Bronze ~0.6 / 0.4.
 const ROUGHNESS := 0.9
 const METALLIC := 0.0
 
 
 func _run() -> void:
-	var err := TripoPropImporter.import_prop(SOURCE_GLB, PROP_DIR, PROP_NAME, TARGET_HEIGHT_M, ROUGHNESS, METALLIC)
+	var err := TripoPropImporter.import_prop(SOURCE_GLB, PROP_DIR, PROP_NAME, TARGET_HEIGHT_M, ROUGHNESS, METALLIC, TARGET_WIDTH_M, YAW_DEG)
 	if err != OK:
 		push_error("Prop import failed (error %d). See the messages above." % err)
 		return

@@ -23,8 +23,14 @@ const UNSUPPORTED_EXTENSIONS := ["EXT_meshopt_compression", "KHR_mesh_quantizati
 ## prop_dir: destination folder, e.g. "res://levels/ancient_temple/props/vase".
 ## prop_name: snake_case base name, e.g. "vase".
 ## target_height_m: final height in metres; width/depth keep the proportions.
+## target_width_m: optional exact width (X) in metres. When > 0 the model is
+## stretched to exactly this width as well (depth keeps the height's scale),
+## so props meant to be interchangeable end up exactly the same size.
+## yaw_deg: rotate the model around Y before fitting (Tripo sometimes builds
+## a model turned, e.g. a doorway with its width along Z: use 90 or -90).
 static func import_prop(source_glb: String, prop_dir: String, prop_name: String,
-		target_height_m: float, roughness: float = 0.9, metallic: float = 0.0) -> Error:
+		target_height_m: float, roughness: float = 0.9, metallic: float = 0.0,
+		target_width_m: float = 0.0, yaw_deg: float = 0.0) -> Error:
 	var src := ProjectSettings.globalize_path(source_glb)
 	if not FileAccess.file_exists(src):
 		push_error("Prop import: source GLB not found: %s" % src)
@@ -66,6 +72,8 @@ static func import_prop(source_glb: String, prop_dir: String, prop_name: String,
 	# 3. Mesh: bake the node transform, drop the embedded material.
 	var mi := instances[0] as MeshInstance3D
 	var node_xform := _transform_to_root(mi, scene)
+	if not is_zero_approx(yaw_deg):
+		node_xform = Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), Vector3.ZERO) * node_xform
 	var mesh := _baked_mesh(mi.mesh, node_xform)
 	mesh.resource_name = prop_name + "_mesh"
 	var mesh_path := dir + prop_name + "_mesh.res"
@@ -92,7 +100,10 @@ static func import_prop(source_glb: String, prop_dir: String, prop_name: String,
 
 	# 6. Scene: scale to the target height, origin on the floor at the centre.
 	var aabb := mesh.get_aabb()
-	var s := target_height_m / aabb.size.y
+	var uniform := target_height_m / aabb.size.y
+	var s := Vector3(uniform, uniform, uniform)
+	if target_width_m > 0.0:
+		s.x = target_width_m / aabb.size.x
 	var size := aabb.size * s
 	var offset := -Vector3(aabb.position.x + aabb.size.x * 0.5, aabb.position.y, aabb.position.z + aabb.size.z * 0.5) * s
 	var scene_path := dir + prop_name + ".tscn"
@@ -190,7 +201,7 @@ static func _material_text(tex_path: String, roughness: float, metallic: float) 
 
 
 static func _scene_text(prop_name: String, mesh_path: String, mat_path: String,
-		s: float, offset: Vector3, size: Vector3) -> String:
+		s: Vector3, offset: Vector3, size: Vector3) -> String:
 	var root_name := prop_name.to_pascal_case()
 	var t := "[gd_scene format=3]\n\n"
 	t += "[ext_resource type=\"ArrayMesh\" path=\"%s\" id=\"1_mesh\"]\n" % mesh_path
@@ -199,7 +210,7 @@ static func _scene_text(prop_name: String, mesh_path: String, mat_path: String,
 	t += "size = Vector3(%.3f, %.3f, %.3f)\n\n" % [size.x, size.y, size.z]
 	t += "[node name=\"%s\" type=\"StaticBody3D\"]\n\n" % root_name
 	t += "[node name=\"Model\" type=\"MeshInstance3D\" parent=\".\"]\n"
-	t += "transform = Transform3D(%.4f, 0, 0, 0, %.4f, 0, 0, 0, %.4f, %.4f, %.4f, %.4f)\n" % [s, s, s, offset.x, offset.y, offset.z]
+	t += "transform = Transform3D(%.4f, 0, 0, 0, %.4f, 0, 0, 0, %.4f, %.4f, %.4f, %.4f)\n" % [s.x, s.y, s.z, offset.x, offset.y, offset.z]
 	t += "mesh = ExtResource(\"1_mesh\")\n"
 	t += "surface_material_override/0 = ExtResource(\"2_mat\")\n\n"
 	t += "[node name=\"CollisionShape3D\" type=\"CollisionShape3D\" parent=\".\"]\n"

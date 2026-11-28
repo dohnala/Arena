@@ -1,0 +1,29 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://levels/ancient_temple/props/door_frame_open/door_frame_open_mesh.res" id="1_mesh"]
+[ext_resource type="Material" path="res://levels/ancient_temple/props/door_frame_open/materials/door_frame_open_material.tres" id="2_mat"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_post"]
+size = Vector3(1.45, 8, 1.62)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_lintel"]
+size = Vector3(3.1, 2.12, 1.62)
+
+[node name="DoorFrameOpen" type="StaticBody3D"]
+
+[node name="Model" type="MeshInstance3D" parent="."]
+transform = Transform3D(7.6364, 0, 0, 0, 8.0000, 0, 0, 0, 8.0000, -0.0000, 4.0000, -0.0000)
+mesh = ExtResource("1_mesh")
+surface_material_override/0 = ExtResource("2_mat")
+
+[node name="LeftPost" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.275, 4, 0)
+shape = SubResource("BoxShape3D_post")
+
+[node name="RightPost" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.275, 4, 0)
+shape = SubResource("BoxShape3D_post")
+
+[node name="Lintel" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6.94, 0)
+shape = SubResource("BoxShape3D_lintel")
