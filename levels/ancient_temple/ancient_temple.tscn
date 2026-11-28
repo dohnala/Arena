@@ -9,6 +9,8 @@
 [ext_resource type="PackedScene" uid="uid://dfpj61600f7ls" path="res://levels/ancient_temple/props/pedestal/pedestal.tscn" id="7_pedestal"]
 [ext_resource type="PackedScene" path="res://levels/ancient_temple/props/brazier_bowl/brazier_bowl.tscn" id="8_bowl"]
 [ext_resource type="PackedScene" uid="uid://dsu54na6cmdo2" path="res://levels/ancient_temple/props/vase/vase.tscn" id="9_vase"]
+[ext_resource type="PackedScene" path="res://levels/ancient_temple/props/stone_wall/stone_wall.tscn" id="12_stone_wall"]
+[ext_resource type="Material" path="res://levels/ancient_temple/materials/door_light_material.tres" id="13_door_light"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_j20yj"]
 size = Vector3(32, 2, 32)
@@ -24,6 +26,24 @@ size = Vector2(10, 10)
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_border"]
 size = Vector2(1, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_oc3bj"]
+size = Vector3(1, 2, 32)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_7yx68"]
+size = Vector3(1, 2, 32)
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_x040m"]
+size = Vector2(4, 10)
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_oc3bj"]
+size = Vector2(2, 8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_m2po5"]
+size = Vector3(1, 2, 4)
+
+[sub_resource type="QuadMesh" id="QuadMesh_door_light"]
+size = Vector2(4, 6)
 
 [node name="AncientTemple" type="Node3D" unique_id=1668085404]
 
@@ -143,9 +163,18 @@ environment = ExtResource("5_env")
 
 [node name="Lighting" type="Node3D" parent="." unique_id=1566220101]
 
-[node name="MoonLight" type="DirectionalLight3D" parent="Lighting" unique_id=388823836]
-transform = Transform3D(-0.7071067, -0.49999994, 0.49999994, 0, 0.7071067, 0.7071067, -0.7071067, 0.49999994, -0.49999994, 0, 10, 0)
+[node name="MoonLight1" type="DirectionalLight3D" parent="Lighting" unique_id=388823836]
+transform = Transform3D(0.70710677, -0.5, 0.5, 1.9963764e-09, 0.70710677, 0.70710677, -0.70710677, -0.5, 0.49999994, 0, 10, 0)
 light_color = Color(0.8, 0.76, 0.9, 1)
+light_energy = 0.75
+light_volumetric_fog_energy = 0.0
+shadow_enabled = true
+
+[node name="MoonLight2" type="DirectionalLight3D" parent="Lighting" unique_id=1163102469]
+transform = Transform3D(-0.4999999, -0.61237246, 0.6123724, 1.9963764e-09, 0.70710677, 0.70710677, -0.8660254, 0.35355347, -0.3535533, 0, 10, 0)
+light_color = Color(0.8, 0.76, 0.9, 1)
+light_energy = 0.5
+light_volumetric_fog_energy = 0.0
 shadow_enabled = true
 
 [node name="TorchNW" type="OmniLight3D" parent="Lighting" unique_id=237522041]
@@ -206,3 +235,122 @@ transform = Transform3D(-0.8660254, 0, -0.5000001, 0, 1, 0, 0.5000001, 0, -0.866
 
 [node name="Vase3" parent="Props" unique_id=728947988 instance=ExtResource("9_vase")]
 transform = Transform3D(0.49999997, 0, 0.8660253, 0, 1, 0, -0.8660253, 0, 0.49999997, 13, 0, -15)
+
+[node name="Walls" type="Node3D" parent="." unique_id=1560439492]
+
+[node name="Wall1" parent="Walls" unique_id=74673599 instance=ExtResource("12_stone_wall")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16, 0, 16)
+length_stones = 32
+
+[node name="Wall2" parent="Walls" unique_id=1398597209 instance=ExtResource("12_stone_wall")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16, 2, 15)
+length_stones = 22
+height_stones = 5
+
+[node name="Wall3" parent="Walls" unique_id=867765074 instance=ExtResource("12_stone_wall")]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, -17, 0, -16)
+length_stones = 20
+
+[node name="Wall4" parent="Walls" unique_id=1242665781 instance=ExtResource("12_stone_wall")]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, -3, 2, -16)
+length_stones = 6
+height_stones = 5
+
+[node name="Wall5" parent="Walls" unique_id=271396376 instance=ExtResource("12_stone_wall")]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 9, 0, -16)
+length_stones = 7
+height_stones = 7
+
+[node name="CollisionWall1" type="StaticBody3D" parent="Walls" unique_id=131788960]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.5, 1, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Walls/CollisionWall1" unique_id=1891411201]
+shape = SubResource("BoxShape3D_oc3bj")
+
+[node name="CollisionWall2" type="StaticBody3D" parent="Walls" unique_id=2029341974]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 0, 1, 16.5)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Walls/CollisionWall2" unique_id=1792165216]
+shape = SubResource("BoxShape3D_7yx68")
+
+[node name="Entrance1" type="Node3D" parent="." unique_id=1068598569]
+
+[node name="Wall1" parent="Entrance1" unique_id=2049258834 instance=ExtResource("12_stone_wall")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, -16)
+length_stones = 10
+height_stones = 7
+
+[node name="Wall2" parent="Entrance1" unique_id=778086856 instance=ExtResource("12_stone_wall")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 0, -16)
+length_stones = 10
+height_stones = 7
+
+[node name="Wall3" parent="Entrance1" unique_id=2108277172 instance=ExtResource("12_stone_wall")]
+transform = Transform3D(1.0000001, 0, 0, 0, 1.0000001, 0, 0, 0, 1, 5, 6, -16)
+length_stones = 10
+height_stones = 1
+
+[node name="Wall4" parent="Entrance1" unique_id=2059818784 instance=ExtResource("12_stone_wall")]
+transform = Transform3D(1.0000001, 0, 0, 0, 1.0000001, 0, 0, 0, 1, 6, 6, -16)
+length_stones = 10
+height_stones = 1
+
+[node name="Wall5" parent="Entrance1" unique_id=391083741 instance=ExtResource("12_stone_wall")]
+transform = Transform3D(1.0000001, 0, 0, 0, 1.0000001, 0, 0, 0, 1, 7, 6, -16)
+length_stones = 10
+height_stones = 1
+
+[node name="Wall6" parent="Entrance1" unique_id=1279232653 instance=ExtResource("12_stone_wall")]
+transform = Transform3D(1.0000001, 0, 0, 0, 1.0000001, 0, 0, 0, 1, 8, 6, -16)
+length_stones = 10
+height_stones = 1
+
+[node name="BaseTiles" type="MeshInstance3D" parent="Entrance1" unique_id=1172950429]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0, -21)
+layers = 3
+mesh = SubResource("PlaneMesh_x040m")
+surface_material_override/0 = ExtResource("1_floor")
+
+[node name="PaintedTiles" type="MeshInstance3D" parent="Entrance1" unique_id=263375991]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0.005, -22)
+layers = 3
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_oc3bj")
+surface_material_override/0 = ExtResource("3_painted")
+
+[node name="Dirt" type="Decal" parent="Entrance1" unique_id=1257715021]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -32)
+size = Vector3(32, 1, 32)
+texture_albedo = ExtResource("4_grime")
+cull_mask = 2
+
+[node name="CollisionWall" type="StaticBody3D" parent="Entrance1" unique_id=2106860145]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 6, 1, -16.5)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Entrance1/CollisionWall" unique_id=1739940949]
+shape = SubResource("BoxShape3D_m2po5")
+
+[node name="DoorLight" type="Node3D" parent="Entrance1" unique_id=904057002]
+
+[node name="LightPanel" type="MeshInstance3D" parent="Entrance1/DoorLight" unique_id=337311060]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 3, -25.9)
+cast_shadow = 0
+mesh = SubResource("QuadMesh_door_light")
+surface_material_override/0 = ExtResource("13_door_light")
+
+[node name="Sunbeam" type="SpotLight3D" parent="Entrance1/DoorLight" unique_id=238543059]
+transform = Transform3D(-1, 0, 0, 0, 0.9425091, 0.33418053, 0, 0.33418053, -0.9425091, 6, 2.5, -24.5)
+light_color = Color(1, 0.84, 0.6, 1)
+light_energy = 12.0
+light_volumetric_fog_energy = 3.0
+shadow_enabled = true
+spot_range = 7.448
+spot_attenuation = -1.0
+spot_angle = 35.0
+
+[node name="DoorGlow" type="OmniLight3D" parent="Entrance1/DoorLight" unique_id=2056621019]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 3, -19.5)
+light_color = Color(1, 0.78, 0.5, 1)
+light_energy = 4.0
+omni_range = 6.0
+omni_attenuation = -1.0

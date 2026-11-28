@@ -116,3 +116,82 @@ static func _distance_to_lines(lines: PackedInt32Array, size: int) -> PackedFloa
 			best = min(best, float(min(d, size - d)))
 		dist[p] = best
 	return dist
+
+
+## Normal map for ANY joint pattern (staggered bricks, slabs, flagstones):
+## joints are found as thin lines darker than their surroundings, so no grid
+## has to be known. Broad stains stay flat because they are compared with a
+## local average. All blurs wrap around the edges, keeping the map seamless.
+## threshold: how much darker than the surroundings counts as a joint (0..1).
+## bevel_px: width of the slope from a block's face down into the joint.
+static func generate_from_grooves(albedo: Image, threshold: float = 0.08,
+		bevel_px: int = 10, detail: float = 0.12, strength: float = 10.0) -> Image:
+	var src := albedo.duplicate() as Image
+	src.convert(Image.FORMAT_L8)
+	var w := src.get_width()
+	var h := src.get_height()
+	var raw := src.get_data()
+	var lum := PackedFloat32Array()
+	lum.resize(w * h)
+	for i in w * h:
+		lum[i] = raw[i] / 255.0
+
+	var local_mean := _wrap_blur(lum, w, h, 16, 2)
+	var waves := _wrap_blur(lum, w, h, maxi(w / 16, 1), 2)
+
+	# Joint mask: 1 inside a joint, 0 on a block face.
+	var mask := PackedFloat32Array()
+	mask.resize(w * h)
+	for i in w * h:
+		mask[i] = smoothstep(threshold, threshold + 0.06, local_mean[i] - lum[i])
+
+	# Spread the mask into a bevel around every joint.
+	var spread := _wrap_blur(mask, w, h, bevel_px, 2)
+	var height := PackedFloat32Array()
+	height.resize(w * h)
+	for i in w * h:
+		var face: float = 1.0 - clamp(spread[i] * 3.0, 0.0, 1.0)
+		height[i] = min(face, 1.0 - mask[i]) + (waves[i] - 0.5) * 2.0 * detail
+
+	var out := PackedByteArray()
+	out.resize(w * h * 3)
+	for y in h:
+		var yu := (y - 1 + h) % h
+		var yd := (y + 1) % h
+		for x in w:
+			var xl := (x - 1 + w) % w
+			var xr := (x + 1) % w
+			var dhdx := (height[y * w + xr] - height[y * w + xl]) * 0.5
+			var dhdy := (height[yd * w + x] - height[yu * w + x]) * 0.5
+			var n := Vector3(-dhdx * strength, dhdy * strength, 1.0).normalized()
+			var o := (y * w + x) * 3
+			out[o] = int((n.x * 0.5 + 0.5) * 255.0)
+			out[o + 1] = int((n.y * 0.5 + 0.5) * 255.0)
+			out[o + 2] = int((n.z * 0.5 + 0.5) * 255.0)
+	return Image.create_from_data(w, h, false, Image.FORMAT_RGB8, out)
+
+
+## Separable box blur with wrap-around edges, repeated `passes` times
+## (2-3 passes approximate a Gaussian).
+static func _wrap_blur(src: PackedFloat32Array, w: int, h: int, radius: int, passes: int) -> PackedFloat32Array:
+	var a := src.duplicate()
+	var b := PackedFloat32Array()
+	b.resize(w * h)
+	var size := float(radius * 2 + 1)
+	for p in passes:
+		for y in h:
+			var row := y * w
+			var sum := 0.0
+			for k in range(-radius, radius + 1):
+				sum += a[row + posmod(k, w)]
+			for x in w:
+				b[row + x] = sum / size
+				sum += a[row + posmod(x + radius + 1, w)] - a[row + posmod(x - radius, w)]
+		for x in w:
+			var sum := 0.0
+			for k in range(-radius, radius + 1):
+				sum += b[posmod(k, h) * w + x]
+			for y in h:
+				a[y * w + x] = sum / size
+				sum += b[posmod(y + radius + 1, h) * w + x] - b[posmod(y - radius, h) * w + x]
+	return a

@@ -1,0 +1,28 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://assets/scripts/stone_wall.gd" id="1_script"]
+[ext_resource type="Material" path="res://levels/ancient_temple/materials/wall_material.tres" id="2_mat"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_stone_wall"]
+size = Vector3(1, 2, 4)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_stone_wall"]
+size = Vector3(1, 2, 4)
+
+[node name="StoneWall" type="StaticBody3D"]
+script = ExtResource("1_script")
+length_stones = 4
+thickness_stones = 1
+height_stones = 2
+stone_size_m = 1.0
+material = ExtResource("2_mat")
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 1, -2)
+instance_shader_parameters/wall_thickness_m = 1.0
+mesh = SubResource("BoxMesh_stone_wall")
+surface_material_override/0 = ExtResource("2_mat")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 1, -2)
+shape = SubResource("BoxShape3D_stone_wall")
