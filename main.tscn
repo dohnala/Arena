@@ -3,8 +3,10 @@
 [ext_resource type="PackedScene" uid="uid://bgov6kxis7sch" path="res://characters/player/player.tscn" id="1_ig7tw"]
 [ext_resource type="PackedScene" path="res://camera/camera.tscn" id="3_camera"]
 [ext_resource type="PackedScene" uid="uid://bes46ccaocs3d" path="res://levels/ancient_temple/ancient_temple.tscn" id="3_h2yge"]
+[ext_resource type="Script" path="res://main.gd" id="4_main"]
 
 [node name="Main" type="Node" unique_id=471979406]
+script = ExtResource("4_main")
 
 [node name="Player" parent="." unique_id=592812842 instance=ExtResource("1_ig7tw")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
