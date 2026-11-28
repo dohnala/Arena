@@ -1,0 +1,19 @@
+[gd_scene format=3 uid="uid://dfpj61600f7ls"]
+
+[ext_resource type="ArrayMesh" path="res://levels/ancient_temple/props/pedestal/pedestal_mesh.res" id="1_mesh"]
+[ext_resource type="Material" path="res://levels/ancient_temple/props/pedestal/materials/pedestal_material.tres" id="2_mat"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_pedestal"]
+size = Vector3(0.83, 1.15, 0.78)
+
+[node name="Pedestal" type="StaticBody3D" unique_id=1277262891]
+transform = Transform3D(2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0)
+
+[node name="Model" type="MeshInstance3D" parent="." unique_id=944596016]
+transform = Transform3D(1.15, 0, 0, 0, 1.15, 0, 0, 0, 1.15, 0, 0.575, 0)
+mesh = ExtResource("1_mesh")
+surface_material_override/0 = ExtResource("2_mat")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=389076209]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.575, 0)
+shape = SubResource("BoxShape3D_pedestal")
