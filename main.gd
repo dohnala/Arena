@@ -1,5 +1,5 @@
 extends Node
-## Root of the game scene: global shortcuts and display settings.
+## Root of the game scene: FPS overlay and display settings.
 
 ## 3D is rendered at most this many pixels tall, then scaled up to the window.
 ## Keeps high-resolution screens (e.g. a Retina MacBook running fullscreen at
@@ -17,9 +17,8 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("quit_game"):
-		get_tree().quit()
-	elif event.is_action_pressed("toggle_fps"):
+	# Esc (quit_game) is handled globally by the App autoload.
+	if event.is_action_pressed("toggle_fps"):
 		_fps_label.visible = not _fps_label.visible
 
 
