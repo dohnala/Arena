@@ -1,34 +1,17 @@
 class_name PlayerInput
 extends Node
-## What the player wants to do this frame, read on their own machine and sent
-## to the server by the InputSync MultiplayerSynchronizer.
-##
-## The node's multiplayer authority is the player's peer (set by Player), so
-## only the owner reads Input; the server just receives the values. Offline,
-## this game owns it and reads Input directly.
-
-## Camera-relative world direction on the ground plane (length 0 or 1).
-## Worked out here because the server has no camera.
-@export var move_direction: Vector3 = Vector3.ZERO
-## Goes up by one per dash press. A counter (not a "pressed" flag) so a press
-## can't be missed between two network updates.
-@export var dash_count: int = 0
+## Reads what the local player presses. Only used on the owner's machine (and
+## offline); PlayerNetworking sends the result to the server.
 
 
-func _ready() -> void:
-	var is_owner := is_multiplayer_authority()
-	set_physics_process(is_owner)
-	if is_owner and not multiplayer.is_server():
-		# Input only needs to reach the server, not the other players.
-		var sync: MultiplayerSynchronizer = $InputSync
-		sync.public_visibility = false
-		sync.set_visibility_for(MultiplayerPeer.TARGET_PEER_SERVER, true)
-
-
-func _physics_process(_delta: float) -> void:
-	move_direction = _read_move_direction()
-	if Input.is_action_just_pressed("dash"):
-		dash_count += 1
+## Input for the current physics tick:
+## {dir: camera-relative ground direction (length 0 or 1), dash: bool}.
+## Call once per physics tick (dash uses "just pressed").
+func sample() -> Dictionary:
+	return {
+		"dir": _read_move_direction(),
+		"dash": Input.is_action_just_pressed("dash"),
+	}
 
 
 func _read_move_direction() -> Vector3:
@@ -36,6 +19,7 @@ func _read_move_direction() -> Vector3:
 	if input == Vector2.ZERO:
 		return Vector3.ZERO
 
+	# Worked out here because the server has no camera.
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
 		return Vector3(input.x, 0, -input.y).normalized()

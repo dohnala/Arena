@@ -1,0 +1,237 @@
+class_name PlayerNetworking
+extends Node
+## Runs a Player over the network. Each machine gives it one of three roles:
+##
+## SERVER (dedicated server, or this game offline): the real simulation. Takes
+##   one input per tick from the owner's queue (or from the keyboard offline),
+##   simulates, and publishes `snapshot`, which ServerSync sends to everyone.
+## PREDICTED (the owner's client): simulates its own input right away so the
+##   player responds instantly, sends the inputs to the server, and when a
+##   snapshot arrives, restarts from the server's state and replays the
+##   inputs the server hasn't used yet. Small differences are faded out
+##   visually instead of snapping.
+## INTERPOLATED (everyone else's clients): shows the server's snapshots
+##   slightly in the past, smoothly (SnapshotInterpolator).
+##
+## For testing, `--fake-lag=<ms>` adds that much round-trip delay on a client.
+
+enum Role { SERVER, PREDICTED, INTERPOLATED }
+
+## Inputs sent per packet: the newest plus older unacknowledged ones, so one
+## lost packet doesn't lose input.
+const MAX_INPUTS_PER_PACKET := 8
+## Server: inputs waiting to be used. More than this adds delay; drop the oldest.
+const MAX_SERVER_QUEUE := 6
+## Client: unacknowledged inputs kept for replay.
+const MAX_HISTORY := 120
+## A server correction bigger than this (metres) jumps instead of fading.
+const SNAP_DISTANCE := 2.0
+## How fast a correction fades out (per second; higher = faster).
+const CORRECTION_FADE_SPEED := 12.0
+
+## Latest server state, synced by ServerSync:
+## [server tick, last input sequence used, ...Player.get_sim_state()].
+@export var snapshot: Array = []:
+	set(value):
+		snapshot = value
+		_on_snapshot_received(value)
+
+## Debug: number of corrections and size of the last one (metres).
+var correction_count := 0
+var last_correction := 0.0
+
+var role: Role = Role.INTERPOLATED
+
+@onready var player: Player = get_parent()
+@onready var player_input: PlayerInput = $"../PlayerInput"
+
+# SERVER
+var _input_queue: Array[Dictionary] = []  # {seq, dir, dash}
+var _last_received_seq := 0
+var _last_dir := Vector3.ZERO
+var _used_seq := 0
+
+# PREDICTED
+var _seq := 0
+var _history: Array[Dictionary] = []  # {seq, dir, dash}, not yet used by the server
+var _pending_snapshot: Array = []
+var _last_snapshot_tick := -1
+var _visual_offset := Vector3.ZERO
+
+# INTERPOLATED
+var _interpolator := SnapshotInterpolator.new()
+
+# Fake lag (testing)
+var _one_way_lag := 0.0
+var _delayed_snapshots: Array = []  # [release time, snapshot]
+
+
+func _ready() -> void:
+	if multiplayer.is_server():
+		role = Role.SERVER
+		_publish_snapshot()
+	elif player.is_local():
+		role = Role.PREDICTED
+	else:
+		role = Role.INTERPOLATED
+		# Moved every rendered frame from the interpolator, not by physics.
+		player.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_one_way_lag = NetworkConfig.get_fake_lag_ms() / 2000.0
+
+
+func _physics_process(delta: float) -> void:
+	_release_delayed_snapshots()
+	match role:
+		Role.SERVER:
+			_server_tick(delta)
+		Role.PREDICTED:
+			_predicted_tick(delta)
+
+
+func _process(delta: float) -> void:
+	if role != Role.INTERPOLATED:
+		return
+	_release_delayed_snapshots()
+	if _interpolator.sample(delta):
+		player.position = _interpolator.position
+		player.set_yaw(_interpolator.yaw)
+
+
+#region SERVER
+
+func _server_tick(delta: float) -> void:
+	var frame: Dictionary
+	if player.is_local():
+		# Offline: our own keyboard, no network in between.
+		var sample := player_input.sample()
+		frame = {"seq": _used_seq + 1, "dir": sample.dir, "dash": sample.dash}
+	elif not _input_queue.is_empty():
+		frame = _input_queue.pop_front()
+		_last_dir = frame.dir
+	else:
+		# Input is late: keep moving the way the player last moved.
+		frame = {"seq": _used_seq, "dir": _last_dir, "dash": false}
+
+	player.simulate(frame.dir, frame.dash, delta)
+	_used_seq = frame.seq
+	_publish_snapshot()
+
+
+func _publish_snapshot() -> void:
+	snapshot = [Engine.get_physics_frames(), _used_seq] + player.get_sim_state()
+
+
+## Client → server: the newest inputs. `directions` are ground (x, z) vectors,
+## oldest first; the last one has sequence number `newest_seq`.
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _rpc_receive_inputs(newest_seq: int, directions: PackedVector2Array, dashes: PackedByteArray) -> void:
+	if role != Role.SERVER or multiplayer.get_remote_sender_id() != player.get_peer_id():
+		return
+	if directions.size() != dashes.size() or directions.size() > MAX_INPUTS_PER_PACKET:
+		return
+	var first_seq := newest_seq - directions.size() + 1
+	for i in directions.size():
+		var seq := first_seq + i
+		if seq <= _last_received_seq:
+			continue  # Already have it (inputs are sent several times).
+		_input_queue.append({"seq": seq, "dir": Vector3(directions[i].x, 0, directions[i].y), "dash": dashes[i] != 0})
+		_last_received_seq = seq
+	while _input_queue.size() > MAX_SERVER_QUEUE:
+		var dropped: Dictionary = _input_queue.pop_front()
+		if dropped.dash:
+			_input_queue[0].dash = true  # Don't lose a dash press.
+
+#endregion
+
+
+#region PREDICTED
+
+func _predicted_tick(delta: float) -> void:
+	if not _pending_snapshot.is_empty():
+		_reconcile(_pending_snapshot)
+		_pending_snapshot = []
+
+	var sample := player_input.sample()
+	_seq += 1
+	_history.append({"seq": _seq, "dir": sample.dir, "dash": sample.dash})
+	if _history.size() > MAX_HISTORY:
+		_history.pop_front()
+	_send_inputs()
+	player.simulate(sample.dir, sample.dash, delta)
+
+	# Fade out the difference left by the last correction.
+	_visual_offset *= exp(-CORRECTION_FADE_SPEED * delta)
+	player.pivot.position = _visual_offset
+
+
+## Restart from the server's state and replay the inputs it hasn't used yet.
+func _reconcile(server_snapshot: Array) -> void:
+	var tick: int = server_snapshot[0]
+	if tick <= _last_snapshot_tick:
+		return
+	_last_snapshot_tick = tick
+
+	var used_seq: int = server_snapshot[1]
+	while not _history.is_empty() and _history[0].seq <= used_seq:
+		_history.pop_front()
+
+	var predicted_position := player.position
+	player.set_sim_state(server_snapshot.slice(2))
+	var tick_delta := 1.0 / Engine.physics_ticks_per_second
+	for frame in _history:
+		player.simulate(frame.dir, frame.dash, tick_delta)
+
+	var error := predicted_position - player.position
+	last_correction = error.length()
+	if last_correction > SNAP_DISTANCE:
+		_visual_offset = Vector3.ZERO  # Too far off: jump.
+	elif last_correction > 0.001:
+		# Keep the capsule where it was drawn and fade towards the corrected spot.
+		_visual_offset += error
+		correction_count += 1
+
+
+func _send_inputs() -> void:
+	var count := mini(_history.size(), MAX_INPUTS_PER_PACKET)
+	var directions := PackedVector2Array()
+	var dashes := PackedByteArray()
+	for i in range(_history.size() - count, _history.size()):
+		var frame: Dictionary = _history[i]
+		directions.append(Vector2(frame.dir.x, frame.dir.z))
+		dashes.append(1 if frame.dash else 0)
+	var newest_seq: int = _history.back().seq
+
+	if _one_way_lag > 0.0:
+		get_tree().create_timer(_one_way_lag, true, true).timeout.connect(func() -> void:
+			if is_inside_tree() and Network.is_online():
+				_rpc_receive_inputs.rpc_id(MultiplayerPeer.TARGET_PEER_SERVER, newest_seq, directions, dashes))
+	else:
+		_rpc_receive_inputs.rpc_id(MultiplayerPeer.TARGET_PEER_SERVER, newest_seq, directions, dashes)
+
+#endregion
+
+
+#region Receiving snapshots (clients)
+
+func _on_snapshot_received(value: Array) -> void:
+	# Also runs on the server when it publishes; and possibly before _ready
+	# when the player is being spawned, so the role may not be known yet.
+	if value.is_empty() or (is_inside_tree() and multiplayer.is_server()):
+		return
+	if _one_way_lag > 0.0:
+		_delayed_snapshots.append([Time.get_ticks_msec() / 1000.0 + _one_way_lag, value])
+	else:
+		_apply_snapshot(value)
+
+
+func _apply_snapshot(value: Array) -> void:
+	_pending_snapshot = value
+	_interpolator.push(value[0], value[2], value[3])
+
+
+func _release_delayed_snapshots() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	while not _delayed_snapshots.is_empty() and _delayed_snapshots[0][0] <= now:
+		_apply_snapshot(_delayed_snapshots.pop_front()[1])
+
+#endregion

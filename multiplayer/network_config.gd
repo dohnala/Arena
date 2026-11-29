@@ -33,3 +33,10 @@ static func get_max_players() -> int:
 	var configured := int(ProjectSettings.get_setting(SETTING_MAX_PLAYERS, DEFAULT_MAX_PLAYERS))
 	var value := LaunchArgs.get_value("max-players", str(configured))
 	return value.to_int() if value.is_valid_int() else configured
+
+
+## Testing only: extra round-trip delay a client adds to its own traffic,
+## from `--fake-lag=<ms>`. 0 = off.
+static func get_fake_lag_ms() -> int:
+	var value := LaunchArgs.get_value("fake-lag", "0")
+	return maxi(value.to_int(), 0) if value.is_valid_int() else 0

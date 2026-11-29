@@ -8,6 +8,10 @@ func _ready() -> void:
 	# The project's main scene is the client's connection screen; the server
 	# stays empty until a lobby opens.
 	get_tree().unload_current_scene()
+	# Headless, nothing limits the frame rate, so the server would spin a CPU
+	# core and send state far more often than it simulates. One frame per
+	# physics tick is enough.
+	Engine.max_fps = Engine.physics_ticks_per_second
 
 	Network.peer_joined.connect(_on_peer_joined)
 	Network.peer_left.connect(_on_peer_left)
