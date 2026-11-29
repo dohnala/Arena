@@ -25,7 +25,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	# Run our own shutdown when the window's close button is pressed.
 	get_tree().auto_accept_quit = false
-	print("[App] Starting as %s" % ("dedicated server" if is_dedicated_server() else "client"))
+	print("[App] %s, starting as %s" % [GameInfo.get_version_text(), "dedicated server" if is_dedicated_server() else "client"])
 	# Deferred so the Network autoload (added after App) is ready first.
 	if is_dedicated_server():
 		add_child.call_deferred(DedicatedServer.new())
