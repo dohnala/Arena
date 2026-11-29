@@ -48,7 +48,11 @@ const CONNECT_TIMEOUT := 5.0
 const AUTH_TIMEOUT := 3.0
 
 var state: State = State.OFFLINE
+## How the game connects. Swap for a Steam transport later.
 var transport: NetworkTransport = ENetTransport.new()
+## Finds, creates and joins lobbies. Lives at /root/Network/Lobby on every
+## peer so its RPCs line up. Swap for a Steam lobby service later.
+var lobby: LobbyService
 
 var _attempt := 0
 var _accepted_peers: Dictionary[int, bool] = {}
@@ -71,6 +75,10 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+
+	lobby = ServerLobbyService.new()
+	lobby.name = "Lobby"
+	add_child(lobby)
 
 
 ## True while connected to a server or hosting one (not offline).
@@ -273,6 +281,7 @@ func _close_peer() -> void:
 	if peer and not peer is OfflineMultiplayerPeer:
 		peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	lobby.reset()
 
 
 func _set_state(new_state: State) -> void:

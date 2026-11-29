@@ -9,6 +9,8 @@ extends Node
 enum Mode { CLIENT, DEDICATED_SERVER }
 
 var mode: Mode = Mode.CLIENT
+## The way into a match (connect, lobby, load arena). Only set on clients.
+var client_session: ClientSession = null
 
 
 func _init() -> void:
@@ -24,9 +26,12 @@ func _ready() -> void:
 	# Run our own shutdown when the window's close button is pressed.
 	get_tree().auto_accept_quit = false
 	print("[App] Starting as %s" % ("dedicated server" if is_dedicated_server() else "client"))
+	# Deferred so the Network autoload (added after App) is ready first.
 	if is_dedicated_server():
-		# Deferred so the Network autoload (added after App) is ready first.
 		add_child.call_deferred(DedicatedServer.new())
+	else:
+		client_session = ClientSession.new()
+		add_child.call_deferred(client_session)
 
 
 func is_dedicated_server() -> bool:
