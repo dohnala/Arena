@@ -8,3 +8,6 @@
 
 # Exported game builds
 /builds/
+
+# Local network settings with the real server address (see network_local.example.cfg)
+/network_local.cfg
