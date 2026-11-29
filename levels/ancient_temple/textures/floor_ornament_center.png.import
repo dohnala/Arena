@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://csovu51qni04s"
 path.s3tc="res://.godot/imported/floor_ornament_center.png-7d89f395c148fb6becfa77aacfdb9a03.s3tc.ctex"
+path.etc2="res://.godot/imported/floor_ornament_center.png-7d89f395c148fb6becfa77aacfdb9a03.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://levels/ancient_temple/textures/floor_ornament_center.png"
-dest_files=["res://.godot/imported/floor_ornament_center.png-7d89f395c148fb6becfa77aacfdb9a03.s3tc.ctex"]
+dest_files=["res://.godot/imported/floor_ornament_center.png-7d89f395c148fb6becfa77aacfdb9a03.s3tc.ctex", "res://.godot/imported/floor_ornament_center.png-7d89f395c148fb6becfa77aacfdb9a03.etc2.ctex"]
 
 [params]
 

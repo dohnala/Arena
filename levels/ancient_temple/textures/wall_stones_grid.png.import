@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://k075lhu655w7"
 path.s3tc="res://.godot/imported/wall_stones_grid.png-afb4e3de1e2a6f940d0b5751d762a7f0.s3tc.ctex"
+path.etc2="res://.godot/imported/wall_stones_grid.png-afb4e3de1e2a6f940d0b5751d762a7f0.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://levels/ancient_temple/textures/wall_stones_grid.png"
-dest_files=["res://.godot/imported/wall_stones_grid.png-afb4e3de1e2a6f940d0b5751d762a7f0.s3tc.ctex"]
+dest_files=["res://.godot/imported/wall_stones_grid.png-afb4e3de1e2a6f940d0b5751d762a7f0.s3tc.ctex", "res://.godot/imported/wall_stones_grid.png-afb4e3de1e2a6f940d0b5751d762a7f0.etc2.ctex"]
 
 [params]
 

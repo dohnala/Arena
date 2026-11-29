@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dakfgeqsv6w37"
 path.s3tc="res://.godot/imported/ancient_floor_tiles_painted_normal.png-2a9eb9e42b6ecb5b8c5b2549e5542dcb.s3tc.ctex"
+path.etc2="res://.godot/imported/ancient_floor_tiles_painted_normal.png-2a9eb9e42b6ecb5b8c5b2549e5542dcb.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://levels/ancient_temple/textures/ancient_floor_tiles_painted_normal.png"
-dest_files=["res://.godot/imported/ancient_floor_tiles_painted_normal.png-2a9eb9e42b6ecb5b8c5b2549e5542dcb.s3tc.ctex"]
+dest_files=["res://.godot/imported/ancient_floor_tiles_painted_normal.png-2a9eb9e42b6ecb5b8c5b2549e5542dcb.s3tc.ctex", "res://.godot/imported/ancient_floor_tiles_painted_normal.png-2a9eb9e42b6ecb5b8c5b2549e5542dcb.etc2.ctex"]
 
 [params]
 

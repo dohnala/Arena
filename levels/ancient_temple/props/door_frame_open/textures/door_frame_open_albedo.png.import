@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://w8p8sewhy2qg"
 path.s3tc="res://.godot/imported/door_frame_open_albedo.png-ea18fd8d5967db70d8e267eec8fa4050.s3tc.ctex"
+path.etc2="res://.godot/imported/door_frame_open_albedo.png-ea18fd8d5967db70d8e267eec8fa4050.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://levels/ancient_temple/props/door_frame_open/textures/door_frame_open_albedo.png"
-dest_files=["res://.godot/imported/door_frame_open_albedo.png-ea18fd8d5967db70d8e267eec8fa4050.s3tc.ctex"]
+dest_files=["res://.godot/imported/door_frame_open_albedo.png-ea18fd8d5967db70d8e267eec8fa4050.s3tc.ctex", "res://.godot/imported/door_frame_open_albedo.png-ea18fd8d5967db70d8e267eec8fa4050.etc2.ctex"]
 
 [params]
 

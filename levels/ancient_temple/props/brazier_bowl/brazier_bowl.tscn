@@ -1,18 +1,229 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://c3vcuo6i0fans"]
 
 [ext_resource type="ArrayMesh" path="res://levels/ancient_temple/props/brazier_bowl/brazier_bowl_mesh.res" id="1_mesh"]
 [ext_resource type="Material" path="res://levels/ancient_temple/props/brazier_bowl/materials/brazier_bowl_material.tres" id="2_mat"]
+[ext_resource type="Script" uid="uid://bj75ktv0m8066" path="res://levels/ancient_temple/props/brazier_bowl/brazier_flicker.gd" id="3_flicker"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_prop"]
-size = Vector3(0.804, 0.450, 0.803)
+size = Vector3(0.804, 0.45, 0.803)
 
-[node name="BrazierBowl" type="StaticBody3D"]
+[sub_resource type="Gradient" id="Gradient_flame"]
+offsets = PackedFloat32Array(0, 0.12, 0.5, 0.8, 1)
+colors = PackedColorArray(1.2, 0.5, 0.1, 0, 1.2, 0.48, 0.09, 0.85, 1, 0.3, 0.05, 0.7, 0.6, 0.12, 0.02, 0.35, 0.2, 0.03, 0.01, 0)
 
-[node name="Model" type="MeshInstance3D" parent="."]
-transform = Transform3D(0.8037, 0, 0, 0, 0.8037, 0, 0, 0, 0.8037, -0.0000, 0.2250, -0.0000)
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_flame"]
+gradient = SubResource("Gradient_flame")
+use_hdr = true
+
+[sub_resource type="Curve" id="Curve_flame"]
+_data = [Vector2(0, 0.8), 0.0, 1.0, 0, 0, Vector2(0.15, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.15), -1.0, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_flame"]
+curve = SubResource("Curve_flame")
+
+[sub_resource type="ParticleProcessMaterial" id="PPM_flame"]
+emission_shape_scale = Vector3(1, 0.25, 1)
+emission_shape = 1
+emission_sphere_radius = 0.17
+angle_min = -180.0
+angle_max = 180.0
+velocity_pivot = Vector3(0, 0.45, 0)
+direction = Vector3(0, 1, 0)
+spread = 5.0
+initial_velocity_min = 0.12
+initial_velocity_max = 0.2
+radial_velocity_min = -0.34
+radial_velocity_max = -0.26
+gravity = Vector3(0, 0.12, 0)
+scale_min = 0.85
+scale_max = 1.15
+scale_curve = SubResource("CurveTexture_flame")
+color_ramp = SubResource("GradientTexture1D_flame")
+turbulence_enabled = true
+turbulence_noise_strength = 0.3
+turbulence_noise_scale = 2.0
+turbulence_noise_speed_random = 0.1
+turbulence_influence_min = 0.03
+turbulence_influence_max = 0.07
+
+[sub_resource type="Gradient" id="Gradient_soft"]
+offsets = PackedFloat32Array(0, 0.5, 0.85, 1)
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0.85, 1, 1, 1, 0.25, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_soft"]
+gradient = SubResource("Gradient_soft")
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(0.5, 0)
+
+[sub_resource type="StandardMaterial3D" id="Mat_fire"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_texture = SubResource("GradientTexture2D_soft")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="Quad_flame"]
+material = SubResource("Mat_fire")
+size = Vector2(0.09, 0.09)
+
+[sub_resource type="Gradient" id="Gradient_core"]
+offsets = PackedFloat32Array(0, 0.15, 0.6, 1)
+colors = PackedColorArray(1.5, 1.2, 0.45, 0, 1.5, 1.15, 0.4, 0.55, 1.2, 0.65, 0.15, 0.35, 0.5, 0.18, 0.03, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_core"]
+gradient = SubResource("Gradient_core")
+use_hdr = true
+
+[sub_resource type="ParticleProcessMaterial" id="PPM_core"]
+emission_shape_scale = Vector3(1, 0.4, 1)
+emission_shape = 1
+emission_sphere_radius = 0.06
+angle_min = -180.0
+angle_max = 180.0
+velocity_pivot = Vector3(0, 0.28, 0)
+direction = Vector3(0, 1, 0)
+spread = 3.0
+initial_velocity_min = 0.1
+initial_velocity_max = 0.16
+radial_velocity_min = -0.18
+radial_velocity_max = -0.12
+gravity = Vector3(0, 0.1, 0)
+scale_min = 0.85
+scale_max = 1.15
+scale_curve = SubResource("CurveTexture_flame")
+color_ramp = SubResource("GradientTexture1D_core")
+turbulence_enabled = true
+turbulence_noise_strength = 0.3
+turbulence_noise_scale = 2.0
+turbulence_influence_min = 0.02
+turbulence_influence_max = 0.05
+
+[sub_resource type="QuadMesh" id="Quad_core"]
+material = SubResource("Mat_fire")
+size = Vector2(0.06, 0.06)
+
+[sub_resource type="Gradient" id="Gradient_ember"]
+offsets = PackedFloat32Array(0, 0.1, 0.7, 1)
+colors = PackedColorArray(1.6, 0.9, 0.3, 0, 1.6, 0.8, 0.25, 1, 1.1, 0.35, 0.08, 0.7, 0.6, 0.1, 0.02, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_ember"]
+gradient = SubResource("Gradient_ember")
+use_hdr = true
+
+[sub_resource type="ParticleProcessMaterial" id="PPM_ember"]
+emission_shape = 1
+emission_sphere_radius = 0.12
+direction = Vector3(0, 1, 0)
+spread = 20.0
+initial_velocity_min = 0.25
+initial_velocity_max = 0.5
+gravity = Vector3(0, 0.15, 0)
+scale_min = 0.6
+scale_max = 1.2
+color_ramp = SubResource("GradientTexture1D_ember")
+turbulence_enabled = true
+turbulence_noise_strength = 0.8
+turbulence_noise_scale = 1.5
+turbulence_influence_max = 0.25
+
+[sub_resource type="QuadMesh" id="Quad_ember"]
+material = SubResource("Mat_fire")
+size = Vector2(0.035, 0.035)
+
+[sub_resource type="Gradient" id="Gradient_coal_char"]
+offsets = PackedFloat32Array(0, 0.45, 0.6, 1)
+colors = PackedColorArray(0.05, 0.02, 0.01, 0.85, 0.12, 0.04, 0.02, 0.6, 0.35, 0.1, 0.03, 0.3, 0.6, 0.2, 0.05, 0.1)
+
+[sub_resource type="FastNoiseLite" id="Noise_coal"]
+noise_type = 2
+frequency = 0.06
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_coal"]
+width = 128
+height = 128
+noise = SubResource("Noise_coal")
+color_ramp = SubResource("Gradient_coal_char")
+seamless = true
+
+[sub_resource type="Gradient" id="Gradient_coal_emit"]
+offsets = PackedFloat32Array(0, 0.35, 0.7, 1)
+colors = PackedColorArray(1, 0.55, 0.15, 1, 0.9, 0.3, 0.05, 1, 0.35, 0.06, 0.01, 1, 0, 0, 0, 1)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_coal_emit"]
+gradient = SubResource("Gradient_coal_emit")
+width = 128
+height = 128
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(0.5, 0)
+
+[node name="BrazierBowl" type="StaticBody3D" unique_id=103406810]
+
+[node name="Model" type="MeshInstance3D" parent="." unique_id=525542496]
+transform = Transform3D(0.804, 0, 0, 0, 0.804, 0, 0, 0, 0.804, 0, 0.225, 0)
 mesh = ExtResource("1_mesh")
 surface_material_override/0 = ExtResource("2_mat")
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2250, 0)
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1714570947]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.225, 0)
 shape = SubResource("BoxShape3D_prop")
+
+[node name="Flame" type="GPUParticles3D" parent="." unique_id=916415667]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.355, 0)
+cast_shadow = 0
+amount = 140
+lifetime = 1.1
+preprocess = 1.0
+visibility_aabb = AABB(-0.4, -0.2, -0.4, 0.8, 1.2, 0.8)
+local_coords = true
+process_material = SubResource("PPM_flame")
+draw_pass_1 = SubResource("Quad_flame")
+
+[node name="FlameCore" type="GPUParticles3D" parent="." unique_id=161383426]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0)
+cast_shadow = 0
+amount = 60
+lifetime = 0.9
+preprocess = 1.0
+visibility_aabb = AABB(-0.3, -0.2, -0.3, 0.6, 0.8, 0.6)
+local_coords = true
+process_material = SubResource("PPM_core")
+draw_pass_1 = SubResource("Quad_core")
+
+[node name="Embers" type="GPUParticles3D" parent="." unique_id=1008410425]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.36, 0)
+cast_shadow = 0
+amount = 10
+lifetime = 2.2
+preprocess = 2.0
+randomness = 0.5
+visibility_aabb = AABB(-0.6, -0.2, -0.6, 1.2, 2, 1.2)
+local_coords = true
+process_material = SubResource("PPM_ember")
+draw_pass_1 = SubResource("Quad_ember")
+
+[node name="HotGlow" type="Decal" parent="." unique_id=2118377502]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.38, 0)
+size = Vector3(0.62, 0.3, 0.62)
+texture_albedo = SubResource("NoiseTexture2D_coal")
+texture_emission = SubResource("GradientTexture2D_coal_emit")
+emission_energy = 3.0
+albedo_mix = 0.7
+upper_fade = 0.5
+lower_fade = 0.5
+
+[node name="FireLight" type="OmniLight3D" parent="." unique_id=809417568]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
+light_color = Color(1, 0.62, 0.3, 1)
+light_energy = 4.5
+light_volumetric_fog_energy = 0.3
+omni_range = 8.0
+script = ExtResource("3_flicker")
+glow_decal = NodePath("../HotGlow")

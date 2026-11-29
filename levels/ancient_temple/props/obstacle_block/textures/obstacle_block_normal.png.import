@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://2yvfc6ato476"
 path.s3tc="res://.godot/imported/obstacle_block_normal.png-32680d737fb510c1c744f3c8c6eceb30.s3tc.ctex"
+path.etc2="res://.godot/imported/obstacle_block_normal.png-32680d737fb510c1c744f3c8c6eceb30.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://levels/ancient_temple/props/obstacle_block/textures/obstacle_block_normal.png"
-dest_files=["res://.godot/imported/obstacle_block_normal.png-32680d737fb510c1c744f3c8c6eceb30.s3tc.ctex"]
+dest_files=["res://.godot/imported/obstacle_block_normal.png-32680d737fb510c1c744f3c8c6eceb30.s3tc.ctex", "res://.godot/imported/obstacle_block_normal.png-32680d737fb510c1c744f3c8c6eceb30.etc2.ctex"]
 
 [params]
 
