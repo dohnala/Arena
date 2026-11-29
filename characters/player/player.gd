@@ -1,6 +1,19 @@
+class_name Player
 extends CharacterBody3D
+## A player capsule. In multiplayer the node is named after the owner's peer
+## id and is simulated by the server, which syncs it to everyone (see the
+## ServerSync MultiplayerSynchronizer). Offline, this game is the server and
+## owns player "1".
 
 @export var speed = 10
+
+## Index into PlayerColors.PALETTE, chosen by the server and sent once when the
+## player spawns.
+@export var color_index: int = -1:
+	set(value):
+		color_index = value
+		if is_node_ready():
+			_apply_color()
 
 @export_group("Dash")
 ## How far one dash travels, in metres (if nothing blocks it).
@@ -23,15 +36,41 @@ var dash_elapsed: float = 0.0
 var dash_cooldown_left: float = 0.0
 
 
+func _ready() -> void:
+	_apply_color()
+
+
+## The peer that controls this player (its node name).
+func get_peer_id() -> int:
+	return name.to_int()
+
+
+## True on the machine of the person playing this capsule.
+func is_local() -> bool:
+	return get_peer_id() == multiplayer.get_unique_id()
+
+
+func _apply_color() -> void:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = PlayerColors.get_color(color_index)
+	$Pivot/MeshInstance3D.material_override = material
+
+
 func _physics_process(delta):
+	# Only the server (or this game, offline) moves players; clients just show
+	# the synced position.
+	if not is_multiplayer_authority():
+		return
+
 	dash_cooldown_left = max(dash_cooldown_left - delta, 0.0)
 
-	var direction = get_move_direction()
-	
+	# Until input is sent over the network, only the local player reads input.
+	var direction = get_move_direction() if is_local() else Vector3.ZERO
+
 	if direction != Vector3.ZERO:
 		facing_direction = direction
 
-	if Input.is_action_just_pressed("dash") and can_dash():
+	if is_local() and Input.is_action_just_pressed("dash") and can_dash():
 		start_dash()
 
 	if is_dashing:

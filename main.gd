@@ -11,6 +11,9 @@ var _fps_label: Label
 
 
 func _ready() -> void:
+	$PlayerSpawner.player_added.connect(_on_player_added)
+	if App.is_dedicated_server():
+		return  # Nothing is rendered on the headless server.
 	get_window().size_changed.connect(_update_3d_scale)
 	_update_3d_scale()
 	_create_fps_label()
@@ -18,12 +21,17 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	# Esc (quit_game) is handled globally by the App autoload.
-	if event.is_action_pressed("toggle_fps"):
+	if event.is_action_pressed("toggle_fps") and _fps_label:
 		_fps_label.visible = not _fps_label.visible
 
 
+func _on_player_added(player: Player, is_local: bool) -> void:
+	if is_local:
+		$Camera.target = player
+
+
 func _process(_delta: float) -> void:
-	if _fps_label.visible:
+	if _fps_label and _fps_label.visible:
 		var vp := get_viewport()
 		var win := get_window().size
 		var render_h := int(round(win.y * vp.scaling_3d_scale))
