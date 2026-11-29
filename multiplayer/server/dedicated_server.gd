@@ -1,7 +1,7 @@
 class_name DedicatedServer
 extends Node
 ## Runs when the game starts as the dedicated server (App.is_dedicated_server()).
-## Listens for players and loads the arena while a lobby is open.
+## Listens for players and loads a fresh arena whenever a lobby opens.
 
 
 func _ready() -> void:
@@ -43,5 +43,11 @@ func _on_lobby_opened(lobby: LobbyInfo) -> void:
 
 
 func _on_lobby_closed(lobby: LobbyInfo) -> void:
-	print("[Server] Lobby %s closed, unloading the arena" % lobby.name)
-	get_tree().unload_current_scene()
+	# The arena is deliberately NOT unloaded here. The last player's disconnect
+	# is still being handled (PlayerSpawner frees their player at the end of this
+	# frame); unloading the scene now deletes that player while Godot's
+	# MultiplayerSpawner still tracks it, which logs "Attempt to disconnect a
+	# nonexistent connection ... tree_exiting" on Linux. The empty arena costs
+	# almost nothing, and the next lobby replaces it with a fresh one
+	# (change_scene_to_file in _on_lobby_opened).
+	print("[Server] Lobby %s closed; the empty arena stays loaded until the next lobby opens" % lobby.name)
