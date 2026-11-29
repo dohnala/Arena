@@ -19,7 +19,7 @@ config/icon="res://icon.svg"
 
 network/server_address="127.0.0.1"
 network/server_port=7777
-network/max_players=8
+network/max_players=3
 
 [autoload]
 
