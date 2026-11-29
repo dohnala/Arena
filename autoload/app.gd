@@ -24,6 +24,9 @@ func _ready() -> void:
 	# Run our own shutdown when the window's close button is pressed.
 	get_tree().auto_accept_quit = false
 	print("[App] Starting as %s" % ("dedicated server" if is_dedicated_server() else "client"))
+	if is_dedicated_server():
+		# Deferred so the Network autoload (added after App) is ready first.
+		add_child.call_deferred(DedicatedServer.new())
 
 
 func is_dedicated_server() -> bool:
@@ -49,8 +52,4 @@ func _notification(what: int) -> void:
 
 
 func _close_connection() -> void:
-	var peer := multiplayer.multiplayer_peer
-	if peer == null or peer is OfflineMultiplayerPeer:
-		return
-	peer.close()
-	multiplayer.multiplayer_peer = null
+	Network.disconnect_from_server()
