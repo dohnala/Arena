@@ -10,6 +10,42 @@ troubleshooting. For why this setup was chosen and how it was created, see
 > `network_local.cfg` (see [Clients](#clients)), and in the `arena` SSH alias
 > below once you set it up.
 
+## Quick reference
+
+Run in PowerShell in the project folder. Replace `SERVER_IP` with the server's
+IPv4, or use `arena` instead of `root@SERVER_IP` once the
+[SSH shortcut](#shortcut-ssh-arena) is set up.
+
+| Task | Command |
+|---|---|
+| **Export all builds** (Windows + macOS clients, Windows + Linux servers) | `.\tools\export\export_builds.ps1` |
+| Export only the Linux server | `.\tools\export\export_builds.ps1 -Targets linux-server` |
+| **Deploy the server to Hetzner** (upload, swap in, restart, show log) | `.\tools\deploy\deploy_server.ps1` |
+| **Restart the server** | `ssh root@SERVER_IP systemctl restart arena` |
+| Is it running? | `ssh root@SERVER_IP systemctl status arena --no-pager` |
+| **View the log live** (Ctrl+C stops watching, the server keeps running) | `ssh -t root@SERVER_IP journalctl -u arena -f` |
+| Last 100 log lines | `ssh root@SERVER_IP journalctl -u arena -n 100 --no-pager` |
+| Log since a time | `ssh root@SERVER_IP journalctl -u arena --since 17:00 --no-pager` |
+
+- **Builds land in `builds/<version>/`** (see [Versioned builds](#versioned-builds));
+  the export script needs the `GODOT_BIN` environment variable once.
+- **Deploying exports nothing:** run the export first. The deploy script reads the
+  version from the project and the server address from `network_local.cfg`.
+- **Every SSH command asks for your key passphrase** (deploying asks twice). Type
+  it within about 2 minutes, or the server closes the connection ("Connection
+  closed by … port 22"). To type it only once per Windows session, load the key
+  into the SSH agent. Enabling the agent needs an administrator PowerShell, once:
+
+  ```powershell
+  Get-Service ssh-agent | Set-Service -StartupType Automatic; Start-Service ssh-agent
+  ```
+
+  Then, in a normal PowerShell, each time after logging in to Windows:
+
+  ```powershell
+  ssh-add $env:USERPROFILE\.ssh\id_rsa
+  ```
+
 ## Server facts
 
 | | |
@@ -22,6 +58,7 @@ troubleshooting. For why this setup was chosen and how it was created, see
 | Billing | Hourly, capped at the monthly price; billed while the server **exists**, even powered off |
 | Game port | UDP 7777 |
 | Max players | 3 (project setting `arena/network/max_players`) |
+| Lobbies | One lobby per server process. The first player creates it; it closes when the last player leaves. The empty arena then **stays loaded** until the next lobby replaces it. Unloading it right away caused a Godot `tree_exiting` error on Linux (see `multiplayer/server/dedicated_server.gd`). |
 
 ## Logging in
 
