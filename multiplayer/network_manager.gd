@@ -85,6 +85,15 @@ func is_online() -> bool:
 	return state == State.CONNECTED or state == State.HOSTING
 
 
+## Client: round-trip time to the server in milliseconds, including any
+## --fake-lag. -1 when not connected.
+func get_ping_ms() -> int:
+	if state != State.CONNECTED:
+		return -1
+	var rtt := transport.get_round_trip_ms(multiplayer.multiplayer_peer, MultiplayerPeer.TARGET_PEER_SERVER)
+	return rtt + NetworkConfig.get_fake_lag_ms() if rtt >= 0 else -1
+
+
 #region Client
 
 ## Connects to the server from NetworkConfig, retrying up to

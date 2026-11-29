@@ -26,3 +26,8 @@ func create_client(_address: String, _port: int) -> MultiplayerPeer:
 func create_server(_port: int, _max_clients: int) -> MultiplayerPeer:
 	last_error = "create_server() is not implemented by this transport"
 	return null
+
+
+## Round-trip time to `peer_id` over `peer` in milliseconds, or -1 if unknown.
+func get_round_trip_ms(_peer: MultiplayerPeer, _peer_id: int) -> int:
+	return -1

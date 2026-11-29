@@ -36,6 +36,17 @@ func create_server(port: int, max_clients: int) -> MultiplayerPeer:
 	return peer
 
 
+func get_round_trip_ms(peer: MultiplayerPeer, peer_id: int) -> int:
+	var enet_peer := peer as ENetMultiplayerPeer
+	if enet_peer == null:
+		return -1
+	var packet_peer := enet_peer.get_peer(peer_id)
+	if packet_peer == null:
+		return -1
+	# ENet's smoothed round-trip time.
+	return int(packet_peer.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME))
+
+
 func _apply_timeout(peer: ENetMultiplayerPeer, id: int) -> void:
 	var packet_peer := peer.get_peer(id)
 	if packet_peer:
