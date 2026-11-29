@@ -6,7 +6,7 @@ troubleshooting. For why this setup was chosen and how it was created, see
 [hosting-hetzner.md](hosting-hetzner.md).
 
 > The server's IP address is not stored in this repo. It's in the Hetzner Cloud
-> Console (server `arena-1` → IPv4), in your local, git-ignored
+> Console (server `arena-ubuntu-1gb` → IPv4), in your local, git-ignored
 > `network_local.cfg` (see [Clients](#clients)), and in the `arena` SSH alias
 > below once you set it up.
 
@@ -14,7 +14,7 @@ troubleshooting. For why this setup was chosen and how it was created, see
 
 | | |
 |---|---|
-| Provider | Hetzner Cloud, project `arena`, server `arena-1` |
+| Provider | Hetzner Cloud, project `arena`, server `arena-ubuntu-1gb` |
 | Plan | CPX02: 1 vCPU (AMD, x86_64), 1 GB RAM, 20 GB disk |
 | OS | Ubuntu 24.04 |
 | Network | Public IPv4 + IPv6, no private network |
@@ -167,20 +167,34 @@ On your PC, in the project folder:
    ```powershell
    .\tools\export\export_builds.ps1
    ```
-3. **Upload and restart.** Set `$v` to the version you exported:
+3. **Upload and restart:**
+
+   ```powershell
+   .\tools\deploy\deploy_server.ps1
+   ```
+
+   It uploads `builds/<version>/arena_server-<version>-linux.x86_64` (version
+   from project.godot) to `root@<release_server_address from network_local.cfg>`,
+   swaps it in, restarts the service and prints the status and log. Your SSH key
+   passphrase is asked twice (upload, restart). Options: `-Version 0.2.0`,
+   `-Server arena` (an SSH alias) or `-Server root@<ip>`.
+
+   On the server the file is always called `arena_server.x86_64`, so the service
+   doesn't change. It's uploaded under a temporary name and renamed afterwards, so
+   the running server is never replaced by a half-uploaded file.
+
+   The same by hand:
 
    ```powershell
    $v = "0.1.0"
    scp "builds/$v/arena_server-$v-linux.x86_64" arena:/opt/arena/arena_server.x86_64.new
    ssh arena "cd /opt/arena && mv arena_server.x86_64.new arena_server.x86_64 && chmod +x arena_server.x86_64 && chown arena:arena arena_server.x86_64 && systemctl restart arena"
    ```
-
-   On the server the file is always called `arena_server.x86_64`, so the service
-   doesn't change. Uploading under a temporary name and renaming afterwards means
-   the running server is never replaced by a half-uploaded file.
 4. **Check** the version that's running:
    `ssh arena "journalctl -u arena -n 20 --no-pager"`. The first line after the
    restart shows `[App] Arena v<version> · protocol <n>, starting as dedicated server`.
+   (Builds before the `flush_stdout_on_print` setting was enabled, i.e. the first
+   0.1.0 deploy, show their log lines only late or when the service stops.)
 
 Restarting disconnects everyone playing: their games return to the connection
 screen and reconnect automatically.
