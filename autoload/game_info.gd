@@ -1,0 +1,23 @@
+class_name GameInfo
+## The game's name and versions, in one place.
+##
+## - Game version: Project Settings > Application > Config > Version. Bump it
+##   for each release.
+## - Protocol version: bump PROTOCOL_VERSION whenever network messages or
+##   synced data change in a way older builds can't understand.
+## Clients and servers whose versions differ refuse to play together (Network).
+
+const PROTOCOL_VERSION := 1
+
+
+static func get_game_name() -> String:
+	return str(ProjectSettings.get_setting("application/config/name", "Arena"))
+
+
+static func get_version() -> String:
+	return str(ProjectSettings.get_setting("application/config/version", "dev"))
+
+
+## e.g. "Arena v0.1.0 · protocol 1"
+static func get_version_text() -> String:
+	return "%s v%s · protocol %d" % [get_game_name(), get_version(), PROTOCOL_VERSION]

@@ -34,9 +34,8 @@ enum State {
 	HOSTING,          ## Server: listening for players.
 }
 
-## Bump this whenever the network messages or synced data change in a way older
-## builds can't understand. Clients with a different version are rejected.
-const PROTOCOL_VERSION := 1
+## Game and protocol versions live in GameInfo; clients whose versions differ
+## from the server's are rejected.
 
 const MAX_CONNECT_ATTEMPTS := 5
 ## Delay before the 2nd attempt; doubles after each failure (1, 2, 4, 8 s...).
@@ -202,9 +201,9 @@ func get_player_peer_ids() -> Array[int]:
 
 
 func _check_join_request(request: Dictionary) -> String:
-	if request.get("protocol", -1) != PROTOCOL_VERSION or request.get("version", "") != _game_version():
+	if request.get("protocol", -1) != GameInfo.PROTOCOL_VERSION or request.get("version", "") != GameInfo.get_version():
 		return "Version mismatch: you have %s, the server has %s. Please update the game." % [
-			request.get("version", "?"), _game_version()]
+			request.get("version", "?"), GameInfo.get_version()]
 	if _accepted_peers.size() >= NetworkConfig.get_max_players():
 		return "The server is full."
 	return ""
@@ -238,7 +237,7 @@ func _on_peer_disconnected(id: int) -> void:
 func _on_peer_authenticating(id: int) -> void:
 	if state == State.CONNECTING and id == MultiplayerPeer.TARGET_PEER_SERVER:
 		_set_state(State.AUTHENTICATING)
-		var request := {"protocol": PROTOCOL_VERSION, "version": _game_version()}
+		var request := {"protocol": GameInfo.PROTOCOL_VERSION, "version": GameInfo.get_version()}
 		(multiplayer as SceneMultiplayer).send_auth(id, var_to_bytes(request))
 
 
@@ -270,10 +269,6 @@ func _on_peer_authentication_failed(id: int) -> void:
 		_on_attempt_failed("the version check did not finish")
 
 #endregion
-
-
-func _game_version() -> String:
-	return str(ProjectSettings.get_setting("application/config/version", "dev"))
 
 
 func _close_peer() -> void:

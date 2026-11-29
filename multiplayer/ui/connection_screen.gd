@@ -6,12 +6,14 @@ extends Control
 @onready var _status_label: Label = %StatusLabel
 @onready var _detail_label: Label = %DetailLabel
 @onready var _hint_label: Label = %HintLabel
+@onready var _version_label: Label = %VersionLabel
 
 
 func _ready() -> void:
 	_status_label.text = ""
 	_detail_label.text = ""
 	_hint_label.text = "Esc to quit"
+	_version_label.text = GameInfo.get_version_text()
 	# On the dedicated server this scene is unloaded right away.
 	if App.is_dedicated_server():
 		return
