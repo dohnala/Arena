@@ -4,12 +4,12 @@
 [ext_resource type="Material" path="res://levels/ancient_temple/props/door_closed/materials/door_closed_material.tres" id="2_mat"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_prop"]
-size = Vector3(6.000, 8.000, 1.703)
+size = Vector3(6.000, 8.000, 1.984)
 
 [node name="DoorClosed" type="StaticBody3D"]
 
 [node name="Model" type="MeshInstance3D" parent="."]
-transform = Transform3D(8.0955, 0, 0, 0, 8.0000, 0, 0, 0, 8.0000, -0.0000, 4.0000, -0.0000)
+transform = Transform3D(8.2453, 0, 0, 0, 8.1744, 0, 0, 0, 8.1744, 0.0062, 4.0011, -0.0013)
 mesh = ExtResource("1_mesh")
 surface_material_override/0 = ExtResource("2_mat")
 

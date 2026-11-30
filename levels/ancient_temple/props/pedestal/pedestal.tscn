@@ -4,7 +4,7 @@
 [ext_resource type="Material" path="res://levels/ancient_temple/props/pedestal/materials/pedestal_material.tres" id="2_mat"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_pedestal"]
-size = Vector3(0.83, 1.15, 0.78)
+size = Vector3(0.80, 1.15, 0.80)
 
 [node name="Pedestal" type="StaticBody3D" unique_id=1277262891]
 transform = Transform3D(2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0)

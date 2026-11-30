@@ -76,9 +76,9 @@ with the real IP in place of `SERVER_IP`:
 
 ```
 Host arena
-    HostName SERVER_IP
-    User root
-    IdentityFile ~/.ssh/id_rsa
+	HostName SERVER_IP
+	User root
+	IdentityFile ~/.ssh/id_rsa
 ```
 
 After that, `ssh arena` logs in, and `scp file arena:/opt/arena/` copies files.

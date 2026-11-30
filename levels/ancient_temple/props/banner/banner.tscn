@@ -1,12 +1,64 @@
 [gd_scene format=3]
 
 [ext_resource type="Texture2D" path="res://levels/ancient_temple/props/banner/textures/banner_laurel.png" id="1_tex"]
+[ext_resource type="Shader" path="res://assets/shaders/banner_cloth.gdshader" id="2_shader"]
+[ext_resource type="Texture2D" path="res://levels/ancient_temple/props/banner/textures/banner_shadow.png" id="3_shadow"]
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_cloth"]
+size = Vector2(1.6, 3.2)
+subdivide_width = 24
+subdivide_depth = 48
+orientation = 2
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_cloth"]
+render_priority = 0
+shader = ExtResource("2_shader")
+shader_parameter/cloth_texture = ExtResource("1_tex")
+shader_parameter/cloth_size = Vector2(1.6, 3.2)
+
+[sub_resource type="StandardMaterial3D" id="Mat_gold"]
+albedo_color = Color(0.85, 0.6, 0.25, 1)
+metallic = 0.6
+roughness = 0.4
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_rod"]
+material = SubResource("Mat_gold")
+top_radius = 0.045
+bottom_radius = 0.045
+height = 1.44
+radial_segments = 12
+rings = 1
+
+[sub_resource type="SphereMesh" id="SphereMesh_knob"]
+material = SubResource("Mat_gold")
+radius = 0.075
+height = 0.15
+radial_segments = 12
+rings = 6
 
 [node name="Banner" type="Node3D"]
 
-[node name="Decal" type="Decal" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, -1.6, 0)
-size = Vector3(1.6, 0.5, 3.2)
-texture_albedo = ExtResource("1_tex")
+[node name="Shadow" type="Decal" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0.1, -1.75, 0)
+size = Vector3(2, 0.1, 3.6)
+texture_albedo = ExtResource("3_shadow")
+modulate = Color(1, 1, 1, 0.85)
 upper_fade = 0.0
 lower_fade = 0.0
+
+[node name="Cloth" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.6, 0.06)
+mesh = SubResource("PlaneMesh_cloth")
+surface_material_override/0 = SubResource("ShaderMaterial_cloth")
+
+[node name="Rod" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.1, 0.1)
+mesh = SubResource("CylinderMesh_rod")
+
+[node name="KnobLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.74, -0.1, 0.1)
+mesh = SubResource("SphereMesh_knob")
+
+[node name="KnobRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.74, -0.1, 0.1)
+mesh = SubResource("SphereMesh_knob")

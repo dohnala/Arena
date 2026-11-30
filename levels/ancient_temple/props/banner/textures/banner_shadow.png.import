@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://xmdlycdys8j8"
-path="res://.godot/imported/temple_door_frame_open_concept.png-469536fa50e974ca87bd02600fa5462c.ctex"
+uid="uid://b73lrklgwfnt3"
+path="res://.godot/imported/banner_shadow.png-c7a98c3ae87973b68370f7ff76e66708.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://levels/ancient_temple/concept_art/temple_door_frame_open_concept.png"
-dest_files=["res://.godot/imported/temple_door_frame_open_concept.png-469536fa50e974ca87bd02600fa5462c.ctex"]
+source_file="res://levels/ancient_temple/props/banner/textures/banner_shadow.png"
+dest_files=["res://.godot/imported/banner_shadow.png-c7a98c3ae87973b68370f7ff76e66708.ctex"]
 
 [params]
 
