@@ -1,15 +1,20 @@
 class_name PlayerColors
-## Capsule colors, one per player slot. The server gives each player a free slot.
+## Player colors, one per player slot (shown as the ring at the player's feet).
+## The server gives each player a free slot.
+##
+## Soft, slightly desaturated tones that sit well on the warm temple floor
+## without glowing. The first three (the usual player count) are the easiest
+## to tell apart: warm, cool, green.
 
 const PALETTE: Array[Color] = [
-	Color(0.90, 0.25, 0.22),  # red
-	Color(0.22, 0.52, 0.92),  # blue
-	Color(0.30, 0.78, 0.35),  # green
-	Color(0.95, 0.75, 0.20),  # yellow
-	Color(0.68, 0.35, 0.88),  # purple
-	Color(0.20, 0.80, 0.80),  # cyan
-	Color(0.95, 0.50, 0.15),  # orange
-	Color(0.92, 0.45, 0.70),  # pink
+	Color("#e8705f"),  # coral
+	Color("#5fa8e8"),  # sky blue
+	Color("#62c98f"),  # jade
+	Color("#f0c35a"),  # amber
+	Color("#a98be0"),  # lavender
+	Color("#55c4bf"),  # teal
+	Color("#ef9650"),  # tangerine
+	Color("#e683b2"),  # rose
 ]
 
 

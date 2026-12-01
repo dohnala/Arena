@@ -1,6 +1,7 @@
 class_name Player
 extends CharacterBody3D
-## A player capsule: movement and dash rules.
+## A player: movement and dash rules. Its look and animation live in
+## Pivot/PlayerModel, which only follows how the player moves.
 ##
 ## The node is named after the owner's peer id. It doesn't decide by itself
 ## when to move: its Networking child (PlayerNetworking) calls simulate() once
@@ -9,6 +10,11 @@ extends CharacterBody3D
 ## Offline, this game is the server and owns player "1".
 
 @export var speed = 10
+## How fast the player speeds up towards `speed`, in m/s². 70 reaches full
+## speed in about 0.15 s: still snappy, but the legs have time to get going.
+@export var acceleration: float = 70.0
+## How fast the player slows down when there is no input, in m/s².
+@export var deceleration: float = 80.0
 
 ## Index into PlayerColors.PALETTE, chosen by the server and sent once when the
 ## player spawns.
@@ -26,13 +32,11 @@ extends CharacterBody3D
 ## Time after a dash starts before you can dash again, in seconds.
 @export var dash_cooldown: float = 2.0
 
-## Turns towards the movement direction; holds the mesh. A getter rather than
+## Turns towards the movement direction; holds the model. A getter rather than
 ## @onready because PlayerNetworking (a child) uses it before our _ready.
 var pivot: Node3D:
 	get:
 		return $Pivot
-
-var target_velocity = Vector3.ZERO
 
 # Direction the player last moved in; dashes go this way when standing still.
 var facing_direction: Vector3 = Vector3.FORWARD
@@ -45,6 +49,7 @@ var dash_cooldown_left: float = 0.0
 
 func _ready() -> void:
 	_apply_color()
+	$Pivot/PlayerModel.run_speed = speed
 
 
 ## The peer that controls this player (its node name).
@@ -58,9 +63,7 @@ func is_local() -> bool:
 
 
 func _apply_color() -> void:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = PlayerColors.get_color(color_index)
-	$Pivot/MeshInstance3D.material_override = material
+	$Pivot/PlayerModel.set_color(PlayerColors.get_color(color_index))
 
 
 #region Simulation
@@ -86,17 +89,18 @@ func simulate(direction: Vector3, dash_pressed: bool, delta: float) -> void:
 		# Setting the basis property will affect the rotation of the node.
 		pivot.basis = Basis.looking_at(direction)
 
-	target_velocity.x = direction.x * speed
-	target_velocity.z = direction.z * speed
-
-	# Moving the Character
-	velocity = target_velocity
+	# Ease the ground velocity towards the target instead of jumping to it.
+	var target_velocity: Vector3 = direction * speed
+	var rate := acceleration if direction != Vector3.ZERO else deceleration
+	var ground_velocity := Vector3(velocity.x, 0, velocity.z).move_toward(target_velocity, rate * delta)
+	velocity = Vector3(ground_velocity.x, 0, ground_velocity.z)
 	move_and_slide()
 
 
 ## Everything simulate() depends on, so another machine can continue from it.
+## New fields go at the end: PlayerNetworking reads position and yaw by index.
 func get_sim_state() -> Array:
-	return [position, get_yaw(), facing_direction, is_dashing, dash_direction, dash_elapsed, dash_cooldown_left]
+	return [position, get_yaw(), facing_direction, is_dashing, dash_direction, dash_elapsed, dash_cooldown_left, velocity]
 
 
 func set_sim_state(state: Array) -> void:
@@ -107,6 +111,7 @@ func set_sim_state(state: Array) -> void:
 	dash_direction = state[4]
 	dash_elapsed = state[5]
 	dash_cooldown_left = state[6]
+	velocity = state[7]
 
 
 ## Which way the capsule faces, as a rotation around the vertical axis.

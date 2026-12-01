@@ -211,8 +211,10 @@ func get_player_peer_ids() -> Array[int]:
 
 func _check_join_request(request: Dictionary) -> String:
 	if request.get("protocol", -1) != GameInfo.PROTOCOL_VERSION or request.get("version", "") != GameInfo.get_version():
-		return "Version mismatch: you have %s, the server has %s. Please update the game." % [
-			request.get("version", "?"), GameInfo.get_version()]
+		# Protocol included: during development the game version often stays
+		# the same while the protocol changes.
+		return "Version mismatch: you have %s (protocol %s), the server has %s (protocol %d). Please update the game." % [
+			request.get("version", "?"), request.get("protocol", "?"), GameInfo.get_version(), GameInfo.PROTOCOL_VERSION]
 	if _accepted_peers.size() >= NetworkConfig.get_max_players():
 		return "The server is full."
 	return ""
