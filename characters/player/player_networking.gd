@@ -99,6 +99,8 @@ func _process(delta: float) -> void:
 		player.position = _interpolator.position
 		player.set_yaw(_interpolator.yaw)
 		player.is_dashing = _interpolator.dashing
+		player.attack_index = _interpolator.attack_index
+		player.attack_count = _interpolator.attack_count
 		player.is_attacking = _interpolator.attacking
 
 
@@ -240,8 +242,8 @@ func _on_snapshot_received(value: Array) -> void:
 func _apply_snapshot(value: Array) -> void:
 	_pending_snapshot = value
 	# value = [tick, seq, ...Player.get_sim_state()]; state[3] is is_dashing,
-	# state[8] is is_attacking.
-	_interpolator.push(value[0], value[2], value[3], value[5], value[10])
+	# state[8] is_attacking, state[11] attack_index, state[12] attack_count.
+	_interpolator.push(value[0], value[2], value[3], value[5], value[10], value[13], value[14])
 
 
 func _release_delayed_snapshots() -> void:

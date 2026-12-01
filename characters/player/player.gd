@@ -36,10 +36,15 @@ extends CharacterBody3D
 @export var dash_cooldown: float = 2.0
 
 @export_group("Attack")
-## Playback speed of the sword attack animation. The attack lasts as long as
-## the animation (its length divided by this); until then the player stands
-## still and can't attack again, but can dash out of it.
+## Playback speed of the sword attack animations. Each attack lasts as long
+## as its animation (its length divided by this); meanwhile the player stands
+## still. Attacking again during an attack queues a follow-up (a combo); a
+## dash cancels the attack.
 @export var attack_speed: float = 1.8
+## How far into an attack a queued follow-up attack starts (0..1 of its
+## duration). Lower = faster, more overlapping combos; 1 = only after the
+## attack's recovery has fully played.
+@export_range(0.3, 1.0) var combo_chain_point: float = 0.75
 
 ## Turns towards the movement direction; holds the model. A getter rather than
 ## @onready because PlayerNetworking (a child) uses it before our _ready.
@@ -63,17 +68,30 @@ var dash_direction: Vector3 = Vector3.ZERO
 var dash_elapsed: float = 0.0
 var dash_cooldown_left: float = 0.0
 
-## Also passed on to the model, which plays the sword attack while it is true.
+## Attack state, also passed on to the model (see _show_attack()), which plays
+## attack clip `attack_index` while attacking. `attack_count` counts started
+## attacks (also seeds which clip comes next, so every machine picks the
+## same one).
 var is_attacking: bool = false:
 	set(value):
 		is_attacking = value
-		if is_node_ready():
-			$Pivot/PlayerModel.attacking = value
+		_show_attack()
+var attack_index: int = 0:
+	set(value):
+		attack_index = value
+		_show_attack()
+var attack_count: int = 0:
+	set(value):
+		attack_count = value
+		_show_attack()
 var attack_direction: Vector3 = Vector3.ZERO
 var attack_elapsed: float = 0.0
+## Attack pressed during an attack: chain another one (aimed at `queued_aim`).
+var attack_queued: bool = false
+var queued_aim: Vector3 = Vector3.ZERO
 
-## Length of the attack animation at speed 1, from the model.
-var _attack_clip_length := 1.0
+## Lengths (s, at speed 1) of the attack clips, from the model.
+var _attack_lengths := PackedFloat32Array([1.0])
 
 
 func _ready() -> void:
@@ -81,7 +99,7 @@ func _ready() -> void:
 	var model: PlayerModel = $Pivot/PlayerModel
 	model.run_speed = speed
 	model.configure_dash(dash_distance, dash_duration)
-	_attack_clip_length = model.get_attack_length()
+	_attack_lengths = model.get_attack_lengths()
 	model.configure_attack(attack_speed)
 
 
@@ -113,8 +131,13 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, aim:
 	if direction != Vector3.ZERO:
 		facing_direction = direction
 
-	if attack_pressed and can_attack():
-		start_attack(_clean_direction(aim))
+	if attack_pressed:
+		if can_attack():
+			start_attack(_clean_direction(aim))
+		elif is_attacking:
+			# Combo: chain another attack when this one reaches the chain point.
+			attack_queued = true
+			queued_aim = _clean_direction(aim)
 	# A dash also cancels an attack in progress.
 	if dash_pressed and can_dash():
 		start_dash()
@@ -143,7 +166,7 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, aim:
 ## New fields go at the end: PlayerNetworking reads position and yaw by index.
 func get_sim_state() -> Array:
 	return [position, get_yaw(), facing_direction, is_dashing, dash_direction, dash_elapsed, dash_cooldown_left, velocity,
-		is_attacking, attack_elapsed, attack_direction]
+		is_attacking, attack_elapsed, attack_direction, attack_index, attack_count, attack_queued, queued_aim]
 
 
 func set_sim_state(state: Array) -> void:
@@ -158,6 +181,10 @@ func set_sim_state(state: Array) -> void:
 	is_attacking = state[8]
 	attack_elapsed = state[9]
 	attack_direction = state[10]
+	attack_index = state[11]
+	attack_count = state[12]
+	attack_queued = state[13]
+	queued_aim = state[14]
 
 
 ## Which way the capsule faces, as a rotation around the vertical axis.
@@ -185,6 +212,7 @@ func can_dash() -> bool:
 
 func start_dash() -> void:
 	is_attacking = false
+	attack_queued = false
 	is_dashing = true
 	dash_elapsed = 0.0
 	dash_direction = facing_direction
@@ -209,10 +237,9 @@ func process_dash(delta: float) -> void:
 
 #region Attack
 
-## How long one attack lasts: the whole attack animation at `attack_speed`.
-## Attacking again is locked until it ends; a dash cancels it.
+## How long the current attack lasts: its animation at `attack_speed`.
 func get_attack_duration() -> float:
-	return _attack_clip_length / attack_speed
+	return _attack_lengths[attack_index] / attack_speed
 
 
 func can_attack() -> bool:
@@ -221,19 +248,41 @@ func can_attack() -> bool:
 
 ## `aim`: direction to strike in; zero = the way the player faces.
 func start_attack(aim: Vector3) -> void:
-	is_attacking = true
+	attack_index = _next_attack_index()
+	attack_count += 1
 	attack_elapsed = 0.0
+	attack_queued = false
 	attack_direction = aim if aim != Vector3.ZERO else facing_direction
 	facing_direction = attack_direction
 	velocity = Vector3.ZERO
 	pivot.basis = Basis.looking_at(attack_direction)
+	is_attacking = true
 
 
 func process_attack(delta: float) -> void:
-	# The attack is played in place: the player stands still until it ends.
+	# Attacks are played in place: the player stands still until they end.
 	attack_elapsed = min(attack_elapsed + delta, get_attack_duration())
 	velocity = Vector3.ZERO
-	if attack_elapsed >= get_attack_duration():
+	if attack_queued and attack_elapsed >= get_attack_duration() * combo_chain_point:
+		start_attack(queued_aim)
+	elif attack_elapsed >= get_attack_duration():
 		is_attacking = false
+
+
+## A random attack clip, never the same one twice in a row. Seeded from the
+## player and attack number (not a random generator), so the server, the
+## owner's prediction and replays all pick the same clip.
+func _next_attack_index() -> int:
+	var count := _attack_lengths.size()
+	if count < 2:
+		return 0
+	var pick := posmod(hash([get_peer_id(), attack_count]), count - 1)
+	# Skip over the current clip: pick from the other count - 1.
+	return pick if pick < attack_index else pick + 1
+
+
+func _show_attack() -> void:
+	if is_node_ready():
+		($Pivot/PlayerModel as PlayerModel).set_attack(is_attacking, attack_index, attack_count)
 
 #endregion

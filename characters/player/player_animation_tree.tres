@@ -1,0 +1,182 @@
+[gd_resource type="AnimationNodeStateMachine" format=3]
+
+[sub_resource type="AnimationNodeTimeScale" id="AnimationNodeTimeScale_exhnm"]
+
+[sub_resource type="AnimationNodeTransition" id="AnimationNodeTransition_g7cfx"]
+xfade_time = 0.15
+input_0/name = "attack_quick"
+input_0/auto_advance = false
+input_0/break_loop_at_end = false
+input_0/reset = true
+input_1/name = "attack_lunge"
+input_1/auto_advance = false
+input_1/break_loop_at_end = false
+input_1/reset = true
+input_2/name = "slash_overhead"
+input_2/auto_advance = false
+input_2/break_loop_at_end = false
+input_2/reset = true
+input_3/name = "slash_sweep"
+input_3/auto_advance = false
+input_3/break_loop_at_end = false
+input_3/reset = true
+input_4/name = "attack_thrust"
+input_4/auto_advance = false
+input_4/break_loop_at_end = false
+input_4/reset = true
+
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_gqfls"]
+animation = &"sword/attack_lunge"
+
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_5lrhl"]
+animation = &"sword/attack_quick"
+
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_65suf"]
+animation = &"sword/attack_thrust"
+
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_75llh"]
+animation = &"sword/slash_overhead"
+
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_edbyt"]
+animation = &"sword/slash_sweep"
+
+[sub_resource type="AnimationNodeBlendTree" id="AnimationNodeBlendTree_mthtx"]
+nodes/output/position = Vector2(780, 100)
+nodes/Select/node = SubResource("AnimationNodeTransition_g7cfx")
+nodes/Select/position = Vector2(300, 100)
+nodes/attack_quick/node = SubResource("AnimationNodeAnimation_5lrhl")
+nodes/attack_quick/position = Vector2(0, 0)
+nodes/attack_lunge/node = SubResource("AnimationNodeAnimation_gqfls")
+nodes/attack_lunge/position = Vector2(0, 140)
+nodes/slash_overhead/node = SubResource("AnimationNodeAnimation_75llh")
+nodes/slash_overhead/position = Vector2(0, 280)
+nodes/slash_sweep/node = SubResource("AnimationNodeAnimation_edbyt")
+nodes/slash_sweep/position = Vector2(0, 420)
+nodes/attack_thrust/node = SubResource("AnimationNodeAnimation_65suf")
+nodes/attack_thrust/position = Vector2(0, 560)
+nodes/Rate/node = SubResource("AnimationNodeTimeScale_exhnm")
+nodes/Rate/position = Vector2(560, 100)
+node_connections = [&"output", 0, &"Rate", &"Select", 0, &"attack_quick", &"Select", 1, &"attack_lunge", &"Select", 2, &"slash_overhead", &"Select", 3, &"slash_sweep", &"Select", 4, &"attack_thrust", &"Rate", 0, &"Select"]
+
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_mmdep"]
+animation = &"sword/roll_quick"
+
+[sub_resource type="AnimationNodeTimeScale" id="AnimationNodeTimeScale_ftwx1"]
+
+[sub_resource type="AnimationNodeBlendTree" id="AnimationNodeBlendTree_48sgs"]
+nodes/output/position = Vector2(440, 100)
+nodes/Clip/node = SubResource("AnimationNodeAnimation_mmdep")
+nodes/Clip/position = Vector2(0, 100)
+nodes/Rate/node = SubResource("AnimationNodeTimeScale_ftwx1")
+nodes/Rate/position = Vector2(220, 100)
+node_connections = [&"output", 0, &"Rate", &"Rate", 0, &"Clip"]
+
+[sub_resource type="AnimationNodeTransition" id="AnimationNodeTransition_1r46u"]
+xfade_time = 0.5
+input_0/name = "idle_1"
+input_0/auto_advance = false
+input_0/break_loop_at_end = false
+input_0/reset = true
+input_1/name = "idle_2"
+input_1/auto_advance = false
+input_1/break_loop_at_end = false
+input_1/reset = true
+input_2/name = "idle_3"
+input_2/auto_advance = false
+input_2/break_loop_at_end = false
+input_2/reset = true
+input_3/name = "idle_4"
+input_3/auto_advance = false
+input_3/break_loop_at_end = false
+input_3/reset = true
+
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_w5hfc"]
+animation = &"sword/idle_1"
+
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_4fbo4"]
+animation = &"sword/idle_2"
+
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_8appi"]
+animation = &"sword/idle_3"
+
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_ql4db"]
+animation = &"sword/idle_4"
+
+[sub_resource type="AnimationNodeBlendTree" id="AnimationNodeBlendTree_28ute"]
+nodes/output/position = Vector2(560, 100)
+nodes/Select/node = SubResource("AnimationNodeTransition_1r46u")
+nodes/Select/position = Vector2(300, 100)
+nodes/idle_1/node = SubResource("AnimationNodeAnimation_w5hfc")
+nodes/idle_1/position = Vector2(0, 0)
+nodes/idle_2/node = SubResource("AnimationNodeAnimation_4fbo4")
+nodes/idle_2/position = Vector2(0, 140)
+nodes/idle_3/node = SubResource("AnimationNodeAnimation_8appi")
+nodes/idle_3/position = Vector2(0, 280)
+nodes/idle_4/node = SubResource("AnimationNodeAnimation_ql4db")
+nodes/idle_4/position = Vector2(0, 420)
+node_connections = [&"output", 0, &"Select", &"Select", 0, &"idle_1", &"Select", 1, &"idle_2", &"Select", 2, &"idle_3", &"Select", 3, &"idle_4"]
+
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_sya4t"]
+animation = &"sword/run"
+
+[sub_resource type="AnimationNodeTimeScale" id="AnimationNodeTimeScale_iiknl"]
+
+[sub_resource type="AnimationNodeBlendTree" id="AnimationNodeBlendTree_ek1yx"]
+nodes/output/position = Vector2(440, 100)
+nodes/Clip/node = SubResource("AnimationNodeAnimation_sya4t")
+nodes/Clip/position = Vector2(0, 100)
+nodes/Rate/node = SubResource("AnimationNodeTimeScale_iiknl")
+nodes/Rate/position = Vector2(220, 100)
+node_connections = [&"output", 0, &"Rate", &"Rate", 0, &"Clip"]
+
+[sub_resource type="AnimationNodeBlendSpace1D" id="AnimationNodeBlendSpace1D_8s541"]
+min_space = 0.0
+value_label = "sprint weight"
+blend_point_0/node = SubResource("AnimationNodeBlendTree_28ute")
+blend_point_0/pos = 0.0
+blend_point_0/name = &"Idle"
+blend_point_1/node = SubResource("AnimationNodeBlendTree_ek1yx")
+blend_point_1/pos = 1.0
+blend_point_1/name = &"Sprint"
+
+[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_2nkqx"]
+advance_mode = 2
+
+[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_els8d"]
+xfade_time = 0.08
+advance_mode = 2
+advance_condition = &"dash"
+
+[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_stmj3"]
+xfade_time = 0.25
+advance_mode = 2
+advance_condition = &"recovered"
+
+[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_57f3p"]
+xfade_time = 0.1
+advance_mode = 2
+advance_condition = &"attack"
+
+[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_e7l70"]
+xfade_time = 0.1
+advance_mode = 2
+advance_condition = &"attack"
+
+[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_d2378"]
+xfade_time = 0.2
+advance_mode = 2
+advance_condition = &"attack_done"
+
+[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_dmk18"]
+xfade_time = 0.08
+advance_mode = 2
+advance_condition = &"dash"
+
+[resource]
+states/Attack/node = SubResource("AnimationNodeBlendTree_mthtx")
+states/Attack/position = Vector2(640, 180)
+states/Dash/node = SubResource("AnimationNodeBlendTree_48sgs")
+states/Dash/position = Vector2(400, 260)
+states/Locomotion/node = SubResource("AnimationNodeBlendSpace1D_8s541")
+states/Locomotion/position = Vector2(400, 100)
+transitions = ["Start", "Locomotion", SubResource("AnimationNodeStateMachineTransition_2nkqx"), "Locomotion", "Dash", SubResource("AnimationNodeStateMachineTransition_els8d"), "Dash", "Locomotion", SubResource("AnimationNodeStateMachineTransition_stmj3"), "Locomotion", "Attack", SubResource("AnimationNodeStateMachineTransition_57f3p"), "Dash", "Attack", SubResource("AnimationNodeStateMachineTransition_e7l70"), "Attack", "Locomotion", SubResource("AnimationNodeStateMachineTransition_d2378"), "Attack", "Dash", SubResource("AnimationNodeStateMachineTransition_dmk18")]

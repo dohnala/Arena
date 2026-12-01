@@ -5,107 +5,14 @@
 [ext_resource type="AnimationLibrary" uid="uid://4c5sf1gy0d8t" path="res://addons/Animation Library[Standard]/Godot/AnimationLibrary_Godot_Standard.glb" id="3_library"]
 [ext_resource type="Script" path="res://characters/player/hand_grip_modifier.gd" id="4_grip"]
 [ext_resource type="PackedScene" path="res://characters/weapons/sword/sword.tscn" id="5_sword"]
+[ext_resource type="AnimationLibrary" path="res://characters/animations/sword_and_shield.res" id="6_sword_lib"]
+[ext_resource type="AnimationNodeStateMachine" path="res://characters/player/player_animation_tree.tres" id="7_tree"]
 
 [sub_resource type="TorusMesh" id="TorusMesh_ring"]
 inner_radius = 0.6
 outer_radius = 0.72
 rings = 48
 ring_segments = 6
-
-[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_yy0ty"]
-animation = &"Idle"
-
-[sub_resource type="AnimationNodeTimeScale" id="AnimationNodeTimeScale_egfcy"]
-
-[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_0qlh6"]
-animation = &"Sprint"
-
-[sub_resource type="AnimationNodeBlendTree" id="AnimationNodeBlendTree_kglxn"]
-nodes/output/position = Vector2(440, 100)
-nodes/Sprint/node = SubResource("AnimationNodeAnimation_0qlh6")
-nodes/Sprint/position = Vector2(0, 100)
-nodes/Rate/node = SubResource("AnimationNodeTimeScale_egfcy")
-nodes/Rate/position = Vector2(220, 100)
-node_connections = [&"output", 0, &"Rate", &"Rate", 0, &"Sprint"]
-
-[sub_resource type="AnimationNodeBlendSpace1D" id="AnimationNodeBlendSpace1D_6d3oe"]
-min_space = 0.0
-max_space = 1.0
-value_label = "sprint weight"
-blend_point_0/node = SubResource("AnimationNodeAnimation_yy0ty")
-blend_point_0/pos = 0.0
-blend_point_0/name = &"Idle"
-blend_point_1/node = SubResource("AnimationNodeBlendTree_kglxn")
-blend_point_1/pos = 1.0
-blend_point_1/name = &"Sprint"
-
-[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_6wstg"]
-advance_mode = 2
-
-[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_roll"]
-animation = &"Roll"
-
-[sub_resource type="AnimationNodeTimeScale" id="AnimationNodeTimeScale_roll"]
-
-[sub_resource type="AnimationNodeBlendTree" id="AnimationNodeBlendTree_dash"]
-nodes/output/position = Vector2(440, 100)
-nodes/Roll/node = SubResource("AnimationNodeAnimation_roll")
-nodes/Roll/position = Vector2(0, 100)
-nodes/Rate/node = SubResource("AnimationNodeTimeScale_roll")
-nodes/Rate/position = Vector2(220, 100)
-node_connections = [&"output", 0, &"Rate", &"Rate", 0, &"Roll"]
-
-[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_to_dash"]
-xfade_time = 0.08
-advance_mode = 2
-advance_condition = &"dash"
-
-[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_from_dash"]
-xfade_time = 0.25
-advance_mode = 2
-advance_condition = &"recovered"
-
-[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_attack"]
-animation = &"Sword_Attack"
-
-[sub_resource type="AnimationNodeTimeScale" id="AnimationNodeTimeScale_attack"]
-
-[sub_resource type="AnimationNodeBlendTree" id="AnimationNodeBlendTree_attack"]
-nodes/output/position = Vector2(440, 100)
-nodes/Swing/node = SubResource("AnimationNodeAnimation_attack")
-nodes/Swing/position = Vector2(0, 100)
-nodes/Rate/node = SubResource("AnimationNodeTimeScale_attack")
-nodes/Rate/position = Vector2(220, 100)
-node_connections = [&"output", 0, &"Rate", &"Rate", 0, &"Swing"]
-
-[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_to_attack"]
-xfade_time = 0.1
-advance_mode = 2
-advance_condition = &"attack"
-
-[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_dash_to_attack"]
-xfade_time = 0.1
-advance_mode = 2
-advance_condition = &"attack"
-
-[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_from_attack"]
-xfade_time = 0.2
-advance_mode = 2
-advance_condition = &"attack_done"
-
-[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_attack_to_dash"]
-xfade_time = 0.08
-advance_mode = 2
-advance_condition = &"dash"
-
-[sub_resource type="AnimationNodeStateMachine" id="AnimationNodeStateMachine_1y0b0"]
-states/Locomotion/node = SubResource("AnimationNodeBlendSpace1D_6d3oe")
-states/Locomotion/position = Vector2(400, 100)
-states/Dash/node = SubResource("AnimationNodeBlendTree_dash")
-states/Dash/position = Vector2(400, 260)
-states/Attack/node = SubResource("AnimationNodeBlendTree_attack")
-states/Attack/position = Vector2(640, 180)
-transitions = ["Start", "Locomotion", SubResource("AnimationNodeStateMachineTransition_6wstg"), "Locomotion", "Dash", SubResource("AnimationNodeStateMachineTransition_to_dash"), "Dash", "Locomotion", SubResource("AnimationNodeStateMachineTransition_from_dash"), "Locomotion", "Attack", SubResource("AnimationNodeStateMachineTransition_to_attack"), "Dash", "Attack", SubResource("AnimationNodeStateMachineTransition_dash_to_attack"), "Attack", "Locomotion", SubResource("AnimationNodeStateMachineTransition_from_attack"), "Attack", "Dash", SubResource("AnimationNodeStateMachineTransition_attack_to_dash")]
 
 [node name="PlayerModel" type="Node3D" unique_id=1087269274]
 physics_interpolation_mode = 2
@@ -132,14 +39,7 @@ mesh = SubResource("TorusMesh_ring")
 [node name="AnimationTree" type="AnimationTree" parent="." unique_id=1222017828]
 root_node = NodePath("../Body")
 libraries = {
-&"": ExtResource("3_library")
+&"": ExtResource("3_library"),
+&"sword": ExtResource("6_sword_lib")
 }
-tree_root = SubResource("AnimationNodeStateMachine_1y0b0")
-parameters/Locomotion/blend_position = 0.0
-parameters/Locomotion/Sprint/Rate/scale = 1.0
-parameters/Dash/Rate/scale = 1.0
-parameters/conditions/dash = false
-parameters/conditions/recovered = false
-parameters/Attack/Rate/scale = 1.0
-parameters/conditions/attack = false
-parameters/conditions/attack_done = false
+tree_root = ExtResource("7_tree")

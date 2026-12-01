@@ -2,35 +2,29 @@ class_name PlayerModel
 extends Node3D
 ## The player's visible body: the warrior model and its animations.
 ##
-## Animations come from the Universal Animation Library, retargeted at import:
-## both the library and the warrior use a BoneMap to Godot's humanoid profile
-## (characters/animations/*_bone_map.tres), so every clip addresses
-## %GeneralSkeleton with standard bone names and plays on any mapped character.
+## Animations are retargeted at import: the clip libraries and the warrior all
+## use a BoneMap to Godot's humanoid profile (characters/animations/
+## *_bone_map.tres), so every clip addresses %GeneralSkeleton with standard
+## bone names and plays on any mapped character. Two libraries are loaded:
+##   ""      Universal Animation Library (Quaternius), used for the hand grip.
+##   "sword" Mixamo Sword And Shield pack + rolls, in place
+##           (characters/animations/sword_and_shield.res, see its build script).
 ##
-## It only looks at how the player moves on screen, never at the simulation,
-## so it behaves the same on the server, for the owner's prediction and for
-## interpolated remote players.
+## It looks at how the player moves on screen, not at the simulation, so it
+## behaves the same on the server, for the owner's prediction and for
+## interpolated remote players. Only dashing and attacking come from Player.
 ##
-## AnimationTree layout (see player_model.tscn):
+## AnimationTree (player_animation_tree.tres):
 ##   StateMachine
 ##     Locomotion: BlendSpace1D on sprint weight
-##       0 → Idle
-##       1 → Sprint → TimeScale "Rate"
-## The weight reaches 1 at `run_speed` (the player's top speed), and Rate
-## speeds the clip up or down so the planted foot moves exactly as fast as the
-## ground under it.
-##
-##     Dash: Roll → TimeScale "Rate"
-##       entered when `dashing` turns on (condition "dash"); left (condition
-##       "recovered") once the dash is over and the player moves again, or
-##       the get-up part of the roll has played.
-##     Attack: Sword_Attack → TimeScale "Rate"
-##       entered when `attacking` turns on (condition "attack", from
-##       Locomotion or the roll's get-up); left when it ends ("attack_done"),
-##       or straight into Dash when a dash cancels it. Played in place.
-## The roll travels a fixed distance (read from the Roll_RM clip's root track,
-## scaled to this body); Rate stretches it over the dash duration, so the
-## player's dash_distance should equal that distance (configure_dash warns).
+##       0 → Idle: Transition "Select" over idle_1..4, cycled at random
+##       1 → Sprint: run → TimeScale "Rate"
+##     Dash: roll_quick → TimeScale "Rate"
+##     Attack: Transition "Select" over the single attacks → TimeScale "Rate"
+## The sprint weight reaches 1 at `run_speed` (the player's top speed). The
+## Rate nodes make a clip's own ground speed match how fast the player really
+## moves, so feet don't slide: each clip's travel speed is stored in its
+## "root_velocity" metadata by the library build script.
 ##
 ## To resize the character, scale the Body node (uniformly); the stride
 ## calibration follows. Keep the Player's collision capsule in step.
@@ -38,10 +32,11 @@ extends Node3D
 ## Ground speed at which the model is fully in the Sprint pose. Player sets it
 ## to its own top speed.
 @export var run_speed := 10.0
-## How fast the Sprint clip's planted foot moves on this body at scale 1, in
-## m/s (measured from toe contact). Retargeting scales the stride to the leg
-## length, so measure again when the body model changes.
-@export var sprint_clip_speed := 4.92
+## The run's stride on this body relative to the clip's recorded travel
+## speed. Retargeting scales movement by hip height, not leg length, so a body
+## with different leg proportions strides a little differently; measured from
+## the planted toe on the warrior (6.59 vs 6.28 m/s). Re-measure for a new body.
+@export var run_stride_correction := 1.048
 ## Opacity of the player-color ring at the feet (0 = invisible, 1 = solid).
 @export_range(0.0, 1.0) var ring_opacity := 0.6
 ## How quickly the body turns towards the movement direction (higher = snappier).
@@ -52,7 +47,7 @@ extends Node3D
 ## Limits on the sprint playback rate, so dashes and teleports don't make the
 ## legs spin.
 @export var min_sprint_rate := 0.0
-@export var max_sprint_rate := 1.6
+@export var max_sprint_rate := 2.0
 
 ## True while the player dashes (set by Player); plays the roll.
 var dashing := false:
@@ -64,27 +59,21 @@ var dashing := false:
 				_yaw = _parent_yaw()
 		dashing = value
 
-## True while the player attacks (set by Player); plays the sword attack.
-var attacking := false:
-	set(value):
-		if value and not attacking:
-			_attack_started = true
-			if is_inside_tree():
-				_yaw = _parent_yaw()  # Strike straight ahead.
-		attacking = value
+## True while the player attacks; set through set_attack().
+var attacking := false
 
 const BLEND_PARAM := &"parameters/Locomotion/blend_position"
 const SPRINT_RATE_PARAM := &"parameters/Locomotion/Sprint/Rate/scale"
 const ROLL_RATE_PARAM := &"parameters/Dash/Rate/scale"
 const ATTACK_RATE_PARAM := &"parameters/Attack/Rate/scale"
+const ATTACK_SELECT_PARAM := &"parameters/Attack/Select/transition_request"
+const IDLE_SELECT_PARAM := &"parameters/Locomotion/Idle/Select/transition_request"
 const ATTACK_CONDITION := &"parameters/conditions/attack"
 const ATTACK_DONE_CONDITION := &"parameters/conditions/attack_done"
-## The attack animation (played in place).
-const ATTACK_CLIP := &"Sword_Attack"
 const DASH_CONDITION := &"parameters/conditions/dash"
 const RECOVERED_CONDITION := &"parameters/conditions/recovered"
-## Root-motion twin of the Roll clip, used to read how far the roll travels.
-const ROLL_MOTION_CLIP := &"Roll_RM"
+## Animation libraries are prefixed with their name ("sword/run").
+const SWORD_LIBRARY := "sword/"
 ## After a dash, moving faster than this (m/s) means the player is running
 ## again, so the get-up part of the roll is skipped.
 const RECOVER_SPEED := 1.5
@@ -112,8 +101,16 @@ var _yaw := 0.0
 var _since_dash_end := INF
 ## How long the roll's get-up part lasts at the dash playback rate (s).
 var _getup_time := 0.0
-## An attack began since the last frame (handled in _update_animation).
-var _attack_started := false
+## Attack clip names, in the order of the Attack selector's inputs (the
+## index Player's simulation picks).
+var _attack_clips: PackedStringArray = []
+## attack_count of the attack the model is showing (a new count = new swing).
+var _shown_attack_count := -1
+## Idle clip names and the one playing, how long it has played and lasts.
+var _idle_clips: PackedStringArray = []
+var _idle_index := 0
+var _idle_time := 0.0
+var _idle_length := 1.0
 
 
 func _ready() -> void:
@@ -122,44 +119,61 @@ func _ready() -> void:
 		_tree.active = false
 		set_process(false)
 		return
-	_sprint_ground_speed = sprint_clip_speed * _body.scale.y
+	_sprint_ground_speed = _clip_ground_speed(_clip_of(&"Locomotion/Sprint")) * run_stride_correction
 	_yaw = _parent_yaw()
+	_idle_clips = _selector_inputs(&"Locomotion/Idle")
+	_play_idle(randi() % _idle_clips.size())
 
 
-## Fits the roll to the player's dash: plays its travelling part over
-## `duration` seconds, and warns if `distance` differs from how far the roll
-## travels on this body (the difference shows as sliding).
+## Fits the roll to the player's dash: plays it at the rate where the roll's
+## own travel speed equals the dash speed, and warns if `distance` differs
+## from how far the whole roll travels on this body (the difference would
+## show as sliding).
 func configure_dash(distance: float, duration: float) -> void:
-	var clip := _tree.get_animation(ROLL_MOTION_CLIP)
-	var track := clip.find_track(NodePath("%GeneralSkeleton:Root"), Animation.TYPE_POSITION_3D)
-	var travel := clip.position_track_interpolate(track, clip.length).z
-	# When the root stops moving the character is down and starts getting up.
-	var move_time := clip.length
-	var t := clip.length
-	while t > 0.0 and is_equal_approx(clip.position_track_interpolate(track, t).z, travel):
-		move_time = t
-		t -= 1.0 / 120.0
-
-	var skeleton: Skeleton3D = _body.get_node("%GeneralSkeleton")
-	var roll_distance := travel * skeleton.motion_scale * _body.scale.y
-	if absf(distance - roll_distance) > roll_distance * 0.1:
+	var clip := _clip_of(&"Dash")
+	var animation := _tree.get_animation(clip)
+	var clip_speed := _clip_ground_speed(clip)
+	var rate := (distance / duration) / clip_speed
+	var roll_distance := clip_speed * animation.length
+	if absf(distance - roll_distance) > roll_distance * 0.15:
 		push_warning("Dash distance %.2f m differs from the roll animation's %.2f m; the roll will slide." % [distance, roll_distance])
-
-	var rate := move_time / duration
 	_tree.set(ROLL_RATE_PARAM, rate)
-	_getup_time = (clip.length - move_time) / rate
+	# Whatever is left of the roll after the dash ends.
+	_getup_time = maxf(animation.length / rate - duration, 0.0)
 
 
-## Length of the attack animation at speed 1 (s). Player's simulation uses
-## it for how long an attack lasts; works on the dedicated server too.
-func get_attack_length() -> float:
-	return _tree.get_animation(ATTACK_CLIP).length
+## Lengths (s, at speed 1) of the attack clips Player's simulation picks from,
+## in selector order. Works on the dedicated server too.
+func get_attack_lengths() -> PackedFloat32Array:
+	_attack_clips = _selector_inputs(&"Attack")
+	var lengths := PackedFloat32Array()
+	for clip in _attack_clips:
+		lengths.append(_tree.get_animation(SWORD_LIBRARY + clip).length)
+	return lengths
 
 
-## Plays the attack at `speed` (Player's attack_speed), in step with the
+## Plays attacks at `speed` (Player's attack_speed), in step with the
 ## simulation.
 func configure_attack(speed: float) -> void:
 	_tree.set(ATTACK_RATE_PARAM, speed)
+
+
+## Shows the player's attack state: `index` = which attack clip, `count` =
+## how many attacks the player has started (a new value = a new swing, also
+## when one attack chains straight into the next).
+func set_attack(is_attacking: bool, index: int, count: int) -> void:
+	attacking = is_attacking
+	# Only a count above the highest shown is a new swing: a server correction
+	# rewinds the count and replays inputs back up to it, which must not
+	# restart the animation.
+	if not is_attacking or count <= _shown_attack_count:
+		return
+	_shown_attack_count = count
+	if _attack_clips.is_empty():
+		_attack_clips = _selector_inputs(&"Attack")
+	_tree.set(ATTACK_SELECT_PARAM, _attack_clips[posmod(index, _attack_clips.size())])
+	if is_inside_tree():
+		_yaw = _parent_yaw()  # Strike straight ahead.
 
 
 ## Shows the player's color as a ring at the feet (the textured body stays
@@ -227,16 +241,67 @@ func _update_animation(delta: float) -> void:
 		recovered = (_since_dash_end > RECOVER_GRACE and _speed > RECOVER_SPEED) or _since_dash_end >= _getup_time
 	_tree.set(RECOVERED_CONDITION, recovered)
 
-	# Attack: start the swing when an attack begins (from the top again if a
-	# new attack follows straight after the last one); back to locomotion when
-	# it ends.
-	if _attack_started:
-		_attack_started = false
-		if playback.get_current_node() == &"Attack":
-			playback.start(&"Attack")
+	# Attack: into the attack state while attacking (set_attack picks the
+	# clip; a chained attack crossfades inside the state); back to locomotion
+	# when it ends. Not while dashing: a dash that cancels the attack goes to
+	# Dash instead.
 	_tree.set(ATTACK_CONDITION, attacking and playback.get_current_node() != &"Attack")
-	# Not while dashing: a dash that cancels the attack goes to Dash instead.
 	_tree.set(ATTACK_DONE_CONDITION, not attacking and not dashing)
+
+	# Idles: when one has played through, cross-fade to a different one.
+	if sprint_weight < 0.5 and playback.get_current_node() == &"Locomotion":
+		_idle_time += delta
+		if _idle_time >= _idle_length:
+			_play_idle((_idle_index + 1 + randi() % (_idle_clips.size() - 1)) % _idle_clips.size())
+	else:
+		_idle_time = 0.0
+
+
+func _play_idle(index: int) -> void:
+	_idle_index = index
+	_idle_time = 0.0
+	_idle_length = _tree.get_animation(SWORD_LIBRARY + _idle_clips[index]).length
+	_tree.set(IDLE_SELECT_PARAM, _idle_clips[index])
+
+
+## Input names of the "Select" Transition node inside the tree node at `path`
+## (e.g. "Attack" or "Locomotion/Idle").
+func _selector_inputs(path: StringName) -> PackedStringArray:
+	var select := _tree_node(path).get_node(&"Select") as AnimationNodeTransition
+	var names := PackedStringArray()
+	for i in select.input_count:
+		names.append(select.get_input_name(i))
+	return names
+
+
+## Animation played by the "Clip" node inside the tree node at `path`.
+func _clip_of(path: StringName) -> StringName:
+	return (_tree_node(path).get_node(&"Clip") as AnimationNodeAnimation).animation
+
+
+## A node of the tree by path, e.g. "Locomotion/Sprint".
+func _tree_node(path: StringName) -> AnimationNode:
+	var node: AnimationNode = _tree.tree_root
+	for part in String(path).split("/"):
+		if node is AnimationNodeStateMachine:
+			node = (node as AnimationNodeStateMachine).get_node(part)
+		elif node is AnimationNodeBlendSpace1D:
+			var space := node as AnimationNodeBlendSpace1D
+			for i in space.get_blend_point_count():
+				if space.get_blend_point_name(i) == StringName(part):
+					node = space.get_blend_point_node(i)
+		elif node is AnimationNodeBlendTree:
+			node = (node as AnimationNodeBlendTree).get_node(part)
+	return node
+
+
+## How fast a clip travels over the ground on this body (m/s), from the
+## "root_velocity" metadata the library build script stores.
+func _clip_ground_speed(clip: StringName) -> float:
+	var animation := _tree.get_animation(clip)
+	var velocity: Vector3 = animation.get_meta(&"root_velocity", Vector3.ZERO)
+	var skeleton: Skeleton3D = _body.get_node("%GeneralSkeleton")
+	return maxf(velocity.length() * skeleton.motion_scale * _body.scale.y, 0.01)
 
 
 func _parent_yaw() -> float:
