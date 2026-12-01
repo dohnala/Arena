@@ -20,6 +20,14 @@ extends Node3D
 ## speeds the clip up or down so the planted foot moves exactly as fast as the
 ## ground under it.
 ##
+##     Dash: Roll → TimeScale "Rate"
+##       entered when `dashing` turns on (condition "dash"); left (condition
+##       "recovered") once the dash is over and the player moves again, or
+##       the get-up part of the roll has played.
+## The roll travels a fixed distance (read from the Roll_RM clip's root track,
+## scaled to this body); Rate stretches it over the dash duration, so the
+## player's dash_distance should equal that distance (configure_dash warns).
+##
 ## To resize the character, scale the Body node (uniformly); the stride
 ## calibration follows. Keep the Player's collision capsule in step.
 
@@ -42,8 +50,29 @@ extends Node3D
 @export var min_sprint_rate := 0.0
 @export var max_sprint_rate := 1.6
 
+## True while the player dashes (set by Player); plays the roll.
+var dashing := false:
+	set(value):
+		if value and not dashing:
+			_since_dash_end = 0.0
+			# Roll straight along the dash, not while still turning towards it.
+			if is_inside_tree():
+				_yaw = _parent_yaw()
+		dashing = value
+
 const BLEND_PARAM := &"parameters/Locomotion/blend_position"
 const SPRINT_RATE_PARAM := &"parameters/Locomotion/Sprint/Rate/scale"
+const ROLL_RATE_PARAM := &"parameters/Dash/Rate/scale"
+const DASH_CONDITION := &"parameters/conditions/dash"
+const RECOVERED_CONDITION := &"parameters/conditions/recovered"
+## Root-motion twin of the Roll clip, used to read how far the roll travels.
+const ROLL_MOTION_CLIP := &"Roll_RM"
+## After a dash, moving faster than this (m/s) means the player is running
+## again, so the get-up part of the roll is skipped.
+const RECOVER_SPEED := 1.5
+## Ignore speed for this long after a dash ends (s): the measured speed is
+## still falling from the dash itself.
+const RECOVER_GRACE := 0.12
 ## A jump bigger than this in one frame (metres) is a teleport, not movement.
 const TELEPORT_DISTANCE := 2.0
 
@@ -61,6 +90,10 @@ var _speed := 0.0
 var _blend_value := 0.0
 ## World yaw the body currently faces (eases towards the parent's).
 var _yaw := 0.0
+## Time since the last dash ended (s).
+var _since_dash_end := INF
+## How long the roll's get-up part lasts at the dash playback rate (s).
+var _getup_time := 0.0
 
 
 func _ready() -> void:
@@ -71,6 +104,30 @@ func _ready() -> void:
 		return
 	_sprint_ground_speed = sprint_clip_speed * _body.scale.y
 	_yaw = _parent_yaw()
+
+
+## Fits the roll to the player's dash: plays its travelling part over
+## `duration` seconds, and warns if `distance` differs from how far the roll
+## travels on this body (the difference shows as sliding).
+func configure_dash(distance: float, duration: float) -> void:
+	var clip := _tree.get_animation(ROLL_MOTION_CLIP)
+	var track := clip.find_track(NodePath("%GeneralSkeleton:Root"), Animation.TYPE_POSITION_3D)
+	var travel := clip.position_track_interpolate(track, clip.length).z
+	# When the root stops moving the character is down and starts getting up.
+	var move_time := clip.length
+	var t := clip.length
+	while t > 0.0 and is_equal_approx(clip.position_track_interpolate(track, t).z, travel):
+		move_time = t
+		t -= 1.0 / 120.0
+
+	var skeleton: Skeleton3D = _body.get_node("%GeneralSkeleton")
+	var roll_distance := travel * skeleton.motion_scale * _body.scale.y
+	if absf(distance - roll_distance) > roll_distance * 0.1:
+		push_warning("Dash distance %.2f m differs from the roll animation's %.2f m; the roll will slide." % [distance, roll_distance])
+
+	var rate := move_time / duration
+	_tree.set(ROLL_RATE_PARAM, rate)
+	_getup_time = (clip.length - move_time) / rate
 
 
 ## Shows the player's color as a ring at the feet (the textured body stays
@@ -127,6 +184,16 @@ func _update_animation(delta: float) -> void:
 	if sprint_weight > 0.001:
 		rate = _speed / (sprint_weight * _sprint_ground_speed)
 	_tree.set(SPRINT_RATE_PARAM, clampf(rate, min_sprint_rate, max_sprint_rate))
+
+	# Dash: into the roll when a dash starts; back to locomotion when the
+	# player runs again, or once the roll has finished getting up.
+	var playback: AnimationNodeStateMachinePlayback = _tree.get(&"parameters/playback")
+	_tree.set(DASH_CONDITION, dashing and playback.get_current_node() != &"Dash")
+	var recovered := false
+	if not dashing:
+		_since_dash_end += delta
+		recovered = (_since_dash_end > RECOVER_GRACE and _speed > RECOVER_SPEED) or _since_dash_end >= _getup_time
+	_tree.set(RECOVERED_CONDITION, recovered)
 
 
 func _parent_yaw() -> float:

@@ -95,6 +95,7 @@ func _process(delta: float) -> void:
 	if _interpolator.sample(delta):
 		player.position = _interpolator.position
 		player.set_yaw(_interpolator.yaw)
+		player.is_dashing = _interpolator.dashing
 
 
 #region SERVER
@@ -226,7 +227,8 @@ func _on_snapshot_received(value: Array) -> void:
 
 func _apply_snapshot(value: Array) -> void:
 	_pending_snapshot = value
-	_interpolator.push(value[0], value[2], value[3])
+	# value = [tick, seq, ...Player.get_sim_state()]; state[3] is is_dashing.
+	_interpolator.push(value[0], value[2], value[3], value[5])
 
 
 func _release_delayed_snapshots() -> void:

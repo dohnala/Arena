@@ -25,9 +25,12 @@ extends CharacterBody3D
 			_apply_color()
 
 @export_group("Dash")
-## How far one dash travels, in metres (if nothing blocks it).
+## How far one dash travels, in metres (if nothing blocks it). The dash plays
+## the Roll animation, which travels a fixed distance for the body's size:
+## PlayerModel warns when these differ enough for the roll to slide.
 @export var dash_distance: float = 5.0
-## How long the dash movement lasts, in seconds. Shorter = snappier.
+## How long the dash movement lasts, in seconds. Shorter = snappier; the roll
+## animation is sped up or slowed down to fit.
 @export var dash_duration: float = 0.18
 ## Time after a dash starts before you can dash again, in seconds.
 @export var dash_cooldown: float = 2.0
@@ -41,7 +44,14 @@ var pivot: Node3D:
 # Direction the player last moved in; dashes go this way when standing still.
 var facing_direction: Vector3 = Vector3.FORWARD
 
-var is_dashing: bool = false
+## Also passed on to the model, which plays the roll while it is true (set
+## by the simulation, by server corrections, and for other players by
+## PlayerNetworking from the interpolated snapshots).
+var is_dashing: bool = false:
+	set(value):
+		is_dashing = value
+		if is_node_ready():
+			$Pivot/PlayerModel.dashing = value
 var dash_direction: Vector3 = Vector3.ZERO
 var dash_elapsed: float = 0.0
 var dash_cooldown_left: float = 0.0
@@ -49,7 +59,9 @@ var dash_cooldown_left: float = 0.0
 
 func _ready() -> void:
 	_apply_color()
-	$Pivot/PlayerModel.run_speed = speed
+	var model: PlayerModel = $Pivot/PlayerModel
+	model.run_speed = speed
+	model.configure_dash(dash_distance, dash_duration)
 
 
 ## The peer that controls this player (its node name).
@@ -146,23 +158,15 @@ func start_dash() -> void:
 
 
 func process_dash(delta: float) -> void:
-	# Ease-out curve: fast burst at the start, smooth slow-down at the end.
-	# We move by how far along the curve this frame gets us, so the total
-	# distance always adds up to dash_distance regardless of frame rate.
-	var t_before = dash_elapsed / dash_duration
-	dash_elapsed = min(dash_elapsed + delta, dash_duration)
-	var t_after = dash_elapsed / dash_duration
-
-	var step = dash_distance * (ease_out(t_after) - ease_out(t_before))
+	# Constant speed, like the roll animation's own travel. The last tick only
+	# moves for the time that is left, so the total is always dash_distance.
+	var step_time: float = min(delta, dash_duration - dash_elapsed)
+	dash_elapsed += step_time
 
 	# move_and_slide keeps collisions working: walls stop or deflect the dash.
-	velocity = dash_direction * (step / delta)
+	velocity = dash_direction * (dash_distance / dash_duration) * (step_time / delta)
 	move_and_slide()
 
 	if dash_elapsed >= dash_duration:
 		is_dashing = false
 		velocity = Vector3.ZERO
-
-
-func ease_out(t: float) -> float:
-	return 1.0 - pow(1.0 - t, 3.0)
