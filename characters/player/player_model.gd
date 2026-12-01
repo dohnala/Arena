@@ -24,6 +24,10 @@ extends Node3D
 ##       entered when `dashing` turns on (condition "dash"); left (condition
 ##       "recovered") once the dash is over and the player moves again, or
 ##       the get-up part of the roll has played.
+##     Attack: Sword_Attack → TimeScale "Rate"
+##       entered when `attacking` turns on (condition "attack", from
+##       Locomotion or the roll's get-up); left when it ends ("attack_done"),
+##       or straight into Dash when a dash cancels it. Played in place.
 ## The roll travels a fixed distance (read from the Roll_RM clip's root track,
 ## scaled to this body); Rate stretches it over the dash duration, so the
 ## player's dash_distance should equal that distance (configure_dash warns).
@@ -60,9 +64,23 @@ var dashing := false:
 				_yaw = _parent_yaw()
 		dashing = value
 
+## True while the player attacks (set by Player); plays the sword attack.
+var attacking := false:
+	set(value):
+		if value and not attacking:
+			_attack_started = true
+			if is_inside_tree():
+				_yaw = _parent_yaw()  # Strike straight ahead.
+		attacking = value
+
 const BLEND_PARAM := &"parameters/Locomotion/blend_position"
 const SPRINT_RATE_PARAM := &"parameters/Locomotion/Sprint/Rate/scale"
 const ROLL_RATE_PARAM := &"parameters/Dash/Rate/scale"
+const ATTACK_RATE_PARAM := &"parameters/Attack/Rate/scale"
+const ATTACK_CONDITION := &"parameters/conditions/attack"
+const ATTACK_DONE_CONDITION := &"parameters/conditions/attack_done"
+## The attack animation (played in place).
+const ATTACK_CLIP := &"Sword_Attack"
 const DASH_CONDITION := &"parameters/conditions/dash"
 const RECOVERED_CONDITION := &"parameters/conditions/recovered"
 ## Root-motion twin of the Roll clip, used to read how far the roll travels.
@@ -94,6 +112,8 @@ var _yaw := 0.0
 var _since_dash_end := INF
 ## How long the roll's get-up part lasts at the dash playback rate (s).
 var _getup_time := 0.0
+## An attack began since the last frame (handled in _update_animation).
+var _attack_started := false
 
 
 func _ready() -> void:
@@ -128,6 +148,18 @@ func configure_dash(distance: float, duration: float) -> void:
 	var rate := move_time / duration
 	_tree.set(ROLL_RATE_PARAM, rate)
 	_getup_time = (clip.length - move_time) / rate
+
+
+## Length of the attack animation at speed 1 (s). Player's simulation uses
+## it for how long an attack lasts; works on the dedicated server too.
+func get_attack_length() -> float:
+	return _tree.get_animation(ATTACK_CLIP).length
+
+
+## Plays the attack at `speed` (Player's attack_speed), in step with the
+## simulation.
+func configure_attack(speed: float) -> void:
+	_tree.set(ATTACK_RATE_PARAM, speed)
 
 
 ## Shows the player's color as a ring at the feet (the textured body stays
@@ -194,6 +226,17 @@ func _update_animation(delta: float) -> void:
 		_since_dash_end += delta
 		recovered = (_since_dash_end > RECOVER_GRACE and _speed > RECOVER_SPEED) or _since_dash_end >= _getup_time
 	_tree.set(RECOVERED_CONDITION, recovered)
+
+	# Attack: start the swing when an attack begins (from the top again if a
+	# new attack follows straight after the last one); back to locomotion when
+	# it ends.
+	if _attack_started:
+		_attack_started = false
+		if playback.get_current_node() == &"Attack":
+			playback.start(&"Attack")
+	_tree.set(ATTACK_CONDITION, attacking and playback.get_current_node() != &"Attack")
+	# Not while dashing: a dash that cancels the attack goes to Dash instead.
+	_tree.set(ATTACK_DONE_CONDITION, not attacking and not dashing)
 
 
 func _parent_yaw() -> float:

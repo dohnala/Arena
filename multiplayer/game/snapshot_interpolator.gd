@@ -17,8 +17,10 @@ var yaw := 0.0
 ## Whether the player was dashing at the shown time (not blended: it switches
 ## at the snapshot where it changed, in step with the position).
 var dashing := false
+## Same for attacking.
+var attacking := false
 
-var _snapshots: Array[Dictionary] = []  # {tick, position, yaw, dashing}, oldest first
+var _snapshots: Array[Dictionary] = []  # {tick, position, yaw, dashing, attacking}, oldest first
 var _render_tick := -1.0
 
 const MAX_SNAPSHOTS := 60
@@ -29,10 +31,10 @@ const CATCH_UP_RATE := 0.02
 const MAX_CATCH_UP := 0.2
 
 
-func push(tick: int, snapshot_position: Vector3, snapshot_yaw: float, snapshot_dashing: bool = false) -> void:
+func push(tick: int, snapshot_position: Vector3, snapshot_yaw: float, snapshot_dashing: bool = false, snapshot_attacking: bool = false) -> void:
 	if not _snapshots.is_empty() and tick <= _snapshots.back().tick:
 		return  # Old or duplicate.
-	_snapshots.append({"tick": tick, "position": snapshot_position, "yaw": snapshot_yaw, "dashing": snapshot_dashing})
+	_snapshots.append({"tick": tick, "position": snapshot_position, "yaw": snapshot_yaw, "dashing": snapshot_dashing, "attacking": snapshot_attacking})
 	if _snapshots.size() > MAX_SNAPSHOTS:
 		_snapshots.pop_front()
 
@@ -62,6 +64,7 @@ func sample(delta: float) -> bool:
 
 	var from: Dictionary = _snapshots[0]
 	dashing = from.dashing
+	attacking = from.attacking
 	if _snapshots.size() == 1 or _render_tick <= from.tick:
 		# Nothing newer to move towards: hold the latest known state.
 		position = from.position

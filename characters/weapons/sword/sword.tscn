@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://characters/weapons/sword/sword.glb" id="1_mesh"]
+
+; Sword prop, 1.35 m long (about half the warrior's height).
+; Origin = centre of the grip, so a hand can hold it with one transform.
+; Axes: +Y towards the tip, ±Z along the edges (crossguard), ±X out of the flat.
+[node name="Sword" type="Node3D"]
+
+[node name="Model" parent="." instance=ExtResource("1_mesh")]
+transform = Transform3D(-1.35, -1.1802e-07, 0, 1.1802e-07, -1.35, 0, 0, 0, 1.35, 0, 1.1414, 0)
