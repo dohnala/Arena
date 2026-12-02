@@ -48,9 +48,16 @@ extends CharacterBody3D
 ## while an attack (like the long three-hit combo) is still swinging don't
 ## carry over.
 @export var combo_input_window: float = 0.2
+## Attacks stop moving the player forward this far (m) from the enemy in their
+## way (between the two bodies), close enough for the sword to land.
+@export var attack_stop_gap: float = 0.3
+## An enemy is in an attack's way when it is no further to the side of the
+## attack's line than its radius plus this (m).
+@export var attack_path_margin: float = 0.3
 ## Playback speed of the special (jump) attack. It lasts as long as its
 ## animation at this speed; meanwhile the player leaps forward with it and
-## can't steer, dash or attack.
+## can't steer or attack, nor dash until it has landed (a dash then cancels
+## the rest).
 @export var special_attack_speed: float = 1.5
 
 ## Turns towards the movement direction; holds the model. A getter rather than
@@ -94,6 +101,12 @@ var attack_count: int = 0:
 ## Direction the attack started in (its root motion and turn are relative to
 ## it).
 var attack_direction: Vector3 = Vector3.ZERO
+## How far (m) the current attack (or special attack) may carry the player
+## forward: for primary attacks up to striking distance of the first enemy in
+## their way, so they stick to an enemy instead of running through it; for
+## the special attack as far as it was aimed (see start_special()); -1 = no
+## limit.
+var attack_reach: float = -1.0
 var attack_elapsed: float = 0.0
 ## Which step of the combo the current attack is (see COMBO_*).
 var combo_step: int = 0
@@ -128,6 +141,7 @@ var _dash_clip_length := 1.0
 var _special_length := 1.0
 var _special_path := PackedVector2Array()
 var _special_yaw := PackedFloat32Array()
+var _special_strike_end := 1.0
 
 ## Combo steps (combo_step) and the clips they play.
 const COMBO_OPENER := 1
@@ -161,6 +175,7 @@ func _ready() -> void:
 	_special_length = model.get_special_length()
 	_special_path = model.get_special_root_motion()
 	_special_yaw = model.get_special_root_yaw()
+	_special_strike_end = model.get_special_strike_end()
 	model.configure_special(special_attack_speed)
 
 
@@ -195,12 +210,12 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 
 	if special_pressed:
 		if can_attack():
-			start_special(_clean_direction(aim))
+			start_special(_clean_leap(aim))
 		elif is_attacking:
 			# Finish the combo with the special attack at the chain point.
 			attack_queued = true
 			queued_special = true
-			queued_aim = _clean_direction(aim)
+			queued_aim = _clean_leap(aim)
 	elif attack_pressed:
 		if can_attack():
 			start_attack(_clean_direction(aim), COMBO_OPENER)
@@ -243,7 +258,7 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 func get_sim_state() -> Array:
 	return [position, get_yaw(), facing_direction, is_dashing, dash_direction, dash_elapsed, dash_cooldown_left, velocity,
 		is_attacking, attack_elapsed, attack_direction, attack_index, attack_count, attack_queued, queued_aim,
-		is_special_attacking, special_elapsed, queued_special, combo_step]
+		is_special_attacking, special_elapsed, queued_special, combo_step, attack_reach]
 
 
 func set_sim_state(state: Array) -> void:
@@ -266,6 +281,7 @@ func set_sim_state(state: Array) -> void:
 	special_elapsed = state[16]
 	queued_special = state[17]
 	combo_step = state[18]
+	attack_reach = state[19]
 
 
 ## Which way the capsule faces, as a rotation around the vertical axis.
@@ -275,6 +291,13 @@ func get_yaw() -> float:
 
 func set_yaw(yaw: float) -> void:
 	pivot.rotation = Vector3(0, yaw, 0)
+
+
+## A leap aim (see start_special()) flattened to the ground. Its length only
+## ever shortens the leap, so it needs no cap.
+func _clean_leap(aim: Vector3) -> Vector3:
+	aim.y = 0
+	return aim if aim.length_squared() > 0.000001 else Vector3.ZERO
 
 
 ## Flattened to the ground and kept to length 0 or 1 (no speed hacks).
@@ -288,10 +311,13 @@ func _clean_direction(direction: Vector3) -> Vector3:
 
 
 func can_dash() -> bool:
-	return not is_dashing and not is_special_attacking and dash_cooldown_left <= 0.0
+	return not is_dashing and dash_cooldown_left <= 0.0 \
+			and (not is_special_attacking or special_elapsed >= get_special_landed_time())
 
 
+## A dash cancels an attack in progress, or the special attack once landed.
 func start_dash() -> void:
+	is_special_attacking = false
 	is_attacking = false
 	attack_queued = false
 	combo_step = 0
@@ -335,6 +361,7 @@ func start_attack(aim: Vector3, step: int) -> void:
 	attack_elapsed = 0.0
 	attack_queued = false
 	attack_direction = aim if aim != Vector3.ZERO else facing_direction
+	attack_reach = _reach_along(attack_direction)
 	facing_direction = attack_direction
 	velocity = Vector3.ZERO
 	pivot.basis = Basis.looking_at(attack_direction)
@@ -346,7 +373,7 @@ func process_attack(delta: float) -> void:
 	# rotation) and otherwise stands still until it ends.
 	var before := attack_elapsed
 	attack_elapsed = min(attack_elapsed + delta, get_attack_duration())
-	_follow_root_motion(_attack_paths[attack_index], _root_clip_time(before, attack_speed), _root_clip_time(attack_elapsed, attack_speed), attack_direction, delta)
+	_follow_root_motion(_attack_paths[attack_index], _root_clip_time(before, attack_speed), _root_clip_time(attack_elapsed, attack_speed), attack_direction, delta, attack_reach)
 	_follow_root_rotation(_attack_yaws[attack_index], _root_clip_time(attack_elapsed, attack_speed))
 	if attack_queued and attack_elapsed >= _chain_time():
 		# The hit is done: straight into the next attack.
@@ -357,6 +384,25 @@ func process_attack(delta: float) -> void:
 	elif attack_elapsed >= get_attack_duration():
 		is_attacking = false
 		combo_step = 0
+
+
+## How far (m) the player can move towards `enemy` before being in striking
+## distance of it (attack_stop_gap from its body); 0 when already there.
+func get_strike_reach(enemy: Node3D) -> float:
+	var to := enemy.global_position - global_position
+	to.y = 0
+	return maxf(to.length() - AttackTargeting.radius_of(enemy) - _body_radius() - attack_stop_gap, 0.0)
+
+
+func _body_radius() -> float:
+	return ($CollisionShape3D.shape as CapsuleShape3D).radius
+
+
+## How far an attack along `direction` may carry the player (see
+## attack_reach). Enemies are part of the level, so the server and the
+## predicting client agree.
+func _reach_along(direction: Vector3) -> float:
+	return AttackTargeting.reach_along(get_tree(), global_position, direction, _body_radius(), attack_stop_gap, attack_path_margin)
 
 
 ## When (s into the current attack) its hit is done and a queued attack
@@ -406,9 +452,19 @@ func get_special_duration() -> float:
 	return _special_length / special_attack_speed
 
 
+## When (s after it starts) the special attack has landed and its hit is done;
+## from then on a dash cancels the rest (the recovery).
+func get_special_landed_time() -> float:
+	return _special_strike_end / special_attack_speed
+
+
 ## Jump attack: the player leaps forward along the attack direction with the
-## animation (root motion and rotation) and can't steer, dash or attack until
-## it ends. `aim`: direction to strike in; zero = the way the player faces.
+## animation (root motion and rotation) and can't steer or attack until it
+## ends, nor dash until it has landed. `aim`: where to land, as a ground
+## offset from the player: its direction is where to strike, its length how
+## far to leap (the leap's full length at most; enemies in the way don't stop
+## it, so the player can land in the middle of a pack). Zero = a full leap the
+## way the player faces.
 ## Also ends a primary attack it follows.
 func start_special(aim: Vector3) -> void:
 	is_attacking = false
@@ -416,7 +472,8 @@ func start_special(aim: Vector3) -> void:
 	combo_step = 0
 	queued_special = false
 	special_elapsed = 0.0
-	attack_direction = aim if aim != Vector3.ZERO else facing_direction
+	attack_direction = aim.normalized() if aim != Vector3.ZERO else facing_direction
+	attack_reach = aim.length() if aim != Vector3.ZERO else -1.0
 	facing_direction = attack_direction
 	velocity = Vector3.ZERO
 	pivot.basis = Basis.looking_at(attack_direction)
@@ -426,7 +483,7 @@ func start_special(aim: Vector3) -> void:
 func process_special(delta: float) -> void:
 	var before := special_elapsed
 	special_elapsed = min(special_elapsed + delta, get_special_duration())
-	_follow_root_motion(_special_path, _root_clip_time(before, special_attack_speed), _root_clip_time(special_elapsed, special_attack_speed), attack_direction, delta)
+	_follow_root_motion(_special_path, _root_clip_time(before, special_attack_speed), _root_clip_time(special_elapsed, special_attack_speed), attack_direction, delta, attack_reach)
 	_follow_root_rotation(_special_yaw, _root_clip_time(special_elapsed, special_attack_speed))
 	if special_elapsed >= get_special_duration():
 		is_special_attacking = false
@@ -445,9 +502,15 @@ static func _root_clip_time(elapsed: float, rate: float) -> float:
 ## Moves the player along a root-motion `path` (see PlayerModel.
 ## get_root_motion()) from clip time `from` to `to`, with the clip's forward
 ## pointing along `forward`. move_and_slide keeps collisions working: walls
-## stop the movement.
-func _follow_root_motion(path: PackedVector2Array, from: float, to: float, forward: Vector3, delta: float) -> void:
-	var step := _path_offset(path, to) - _path_offset(path, from)
+## stop the movement. `reach` (m, -1 = no limit) caps how far forward the path
+## carries the player; steps back after it still count from the cap.
+func _follow_root_motion(path: PackedVector2Array, from: float, to: float, forward: Vector3, delta: float, reach: float = -1.0) -> void:
+	var start := _path_offset(path, from)
+	var end := _path_offset(path, to)
+	if reach >= 0.0:
+		start.y = minf(start.y, reach)
+		end.y = minf(end.y, reach)
+	var step := end - start
 	var left := Vector3.UP.cross(forward)
 	velocity = (forward * step.y + left * step.x) / delta
 	move_and_slide()

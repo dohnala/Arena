@@ -248,6 +248,13 @@ func get_special_length() -> float:
 	return _tree.get_animation(_clip_of(&"Special")).length
 
 
+## When the special attack has landed and its hit is done (s of clip time,
+## "strike_end"); from then on a dash may cancel it.
+func get_special_strike_end() -> float:
+	var animation := _tree.get_animation(_clip_of(&"Special"))
+	return animation.get_meta(&"strike_end", animation.length)
+
+
 ## The special attack's root motion (see get_root_motion()).
 func get_special_root_motion() -> PackedVector2Array:
 	return get_root_motion(_clip_of(&"Special"))
@@ -365,9 +372,10 @@ func _update_animation(delta: float) -> void:
 	_tree.set(ATTACK_CONDITION, attacking and playback.get_current_node() != &"Attack")
 	_tree.set(ATTACK_DONE_CONDITION, not attacking and not dashing and not special_attacking)
 
-	# Special attack: in while it lasts, back to locomotion after.
+	# Special attack: in while it lasts, back to locomotion after; a dash after
+	# the landing goes to Dash instead.
 	_tree.set(SPECIAL_CONDITION, special_attacking and playback.get_current_node() != &"Special")
-	_tree.set(SPECIAL_DONE_CONDITION, not special_attacking)
+	_tree.set(SPECIAL_DONE_CONDITION, not special_attacking and not dashing)
 
 	# Idles: when one has played through, cross-fade to a different one.
 	if sprint_weight < 0.5 and playback.get_current_node() == &"Locomotion":

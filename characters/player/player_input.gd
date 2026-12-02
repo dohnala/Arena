@@ -7,54 +7,117 @@ extends Node
 ## Player's origin is the capsule centre; the feet (and the floor) are this
 ## far below it.
 const FEET_OFFSET := 1.0
+## Shortest leap aim (m): a leap aimed at (nearly) the player's own spot
+## still needs a direction (zero means a full leap).
+const MIN_LEAP := 0.01
+
+## Gamepad aim assist: attacks go for an enemy within this distance (m, to its
+## surface)...
+@export var assist_range: float = 4.0
+## ...and this angle (degrees either side) of the stick direction, or of the
+## way the player faces when the stick is centred.
+@export var assist_half_angle: float = 60.0
+## Mouse: the cursor counts as on an enemy this far (m) outside its body.
+@export var cursor_margin: float = 0.4
 
 ## True when the mouse (or keyboard) was used last, false after a gamepad.
-## With the mouse, attacks aim at the cursor; with a gamepad they go the way
-## the player faces.
+## With the mouse, attacks aim at the enemy under the cursor, else at the
+## cursor; with a gamepad, at the enemy the aim assist picks, else the way the
+## stick points (or the player faces).
 var _using_mouse := true
+## The enemy the last attack went for, favoured by the aim assist so attacks
+## stick to it (see AttackTargeting.pick_in_cone()).
+var _target: Node3D = null
 
 
 ## Input for the current physics tick:
 ## {dir: camera-relative ground direction (length 0 or 1), dash: bool,
-## attack: bool (primary), special: bool (special attack), aim: ground
-## direction to the mouse cursor when attacking with the mouse, else zero}.
+## attack: bool (primary), special: bool (special attack), aim: where to
+## attack (see _read_aim()), zero when not attacking}.
 ## Call once per physics tick (buttons use "just pressed").
 func sample() -> Dictionary:
 	var attack := Input.is_action_just_pressed("attack_primary")
 	var special := Input.is_action_just_pressed("attack_special")
+	var direction := _read_move_direction()
 	return {
-		"dir": _read_move_direction(),
+		"dir": direction,
 		"dash": Input.is_action_just_pressed("dash"),
 		"attack": attack,
 		"special": special,
-		"aim": _read_aim_direction() if attack or special else Vector3.ZERO,
+		# The special wins when both are pressed (see Player.simulate()).
+		"aim": _read_aim(direction, special) if attack or special else Vector3.ZERO,
 	}
 
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton or event is InputEventMouseMotion or event is InputEventKey:
-		_using_mouse = true
+		_set_using_mouse(true)
 	elif event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.5):
-		_using_mouse = false
+		_set_using_mouse(false)
 
 
-## Direction from the player to the point on the floor under the mouse
-## cursor, or zero when not using the mouse.
-func _read_aim_direction() -> Vector3:
+## Hides the mouse cursor while the gamepad is in use; it shows again as
+## soon as the mouse (or keyboard) is used.
+func _set_using_mouse(value: bool) -> void:
+	if value == _using_mouse or not (get_parent() as Player).is_local():
+		return
+	_using_mouse = value
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if value else Input.MOUSE_MODE_HIDDEN
+
+
+func _exit_tree() -> void:
+	if not _using_mouse and (get_parent() as Player).is_local():
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## Where to attack, as a ground vector from the player; zero = the way the
+## player faces (or, for the leap, a full leap that way).
+## Aims at the targeted enemy (see _target): with the mouse the one under the
+## cursor, with a gamepad the one the aim assist picks. Else, with the mouse,
+## at the cursor on the floor.
+## Primary attacks (`leap` false) only use the direction: the length is 1.
+## The special attack's leap (`leap` true) lands where aimed: its length is
+## how far to leap (the leap's full length at most, see Player.start_special()),
+## to striking distance of a target, else to the cursor.
+## `move_direction`: this tick's movement input.
+func _read_aim(move_direction: Vector3, leap: bool) -> Vector3:
+	var player := get_parent() as Player
 	var camera := get_viewport().get_camera_3d()
-	if not _using_mouse or camera == null:
-		return Vector3.ZERO
-	var player := get_parent() as Node3D
-	var mouse := get_viewport().get_mouse_position()
+	var to_point := Vector3.ZERO
+	if _using_mouse and camera != null:
+		var mouse := get_viewport().get_mouse_position()
+		var origin := camera.project_ray_origin(mouse)
+		var normal := camera.project_ray_normal(mouse)
+		_target = AttackTargeting.pick_under_cursor(get_tree(), origin, normal, cursor_margin)
+		if _target == null:
+			to_point = _offset_to_floor_point(player, origin, normal)
+			if to_point.length_squared() < 0.01:
+				# Cursor right on the player: no clear direction (leap in place).
+				return player.facing_direction * MIN_LEAP if leap else Vector3.ZERO
+	else:
+		var axis: Vector3 = move_direction if move_direction != Vector3.ZERO else player.facing_direction
+		_target = AttackTargeting.pick_in_cone(get_tree(), player.global_position, axis, assist_range, assist_half_angle, _target)
+		if _target == null:
+			return Vector3.ZERO
+	if _target != null:
+		to_point = _target.global_position - player.global_position
+		to_point.y = 0
+		if to_point.length_squared() < 0.0025:
+			return Vector3.ZERO  # Standing in it.
+		if leap:
+			return to_point.normalized() * maxf(player.get_strike_reach(_target), MIN_LEAP)
+	return to_point if leap else to_point.normalized()
+
+
+## Ground offset from `player` to where the cursor ray meets the floor, or zero.
+func _offset_to_floor_point(player: Node3D, origin: Vector3, normal: Vector3) -> Vector3:
 	var floor_plane := Plane(Vector3.UP, player.global_position.y - FEET_OFFSET)
-	var hit: Variant = floor_plane.intersects_ray(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse))
+	var hit: Variant = floor_plane.intersects_ray(origin, normal)
 	if hit == null:
 		return Vector3.ZERO
-	var to_cursor: Vector3 = hit - player.global_position
-	to_cursor.y = 0
-	if to_cursor.length_squared() < 0.01:
-		return Vector3.ZERO  # Cursor right on the player: no clear direction.
-	return to_cursor.normalized()
+	var offset: Vector3 = hit - player.global_position
+	offset.y = 0
+	return offset
 
 
 func _read_move_direction() -> Vector3:
