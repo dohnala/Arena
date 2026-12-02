@@ -42,12 +42,12 @@ extends CharacterBody3D
 ## one, which starts as soon as that hit is done: attack_slash_2, then a
 ## finisher (see FINISHERS), then the combo starts over. Earlier presses are
 ## ignored.
-@export var attack_speed: float = 1.8
+@export var attack_speed: float = 1.25
 ## During an attack, a press only queues the next attack this close (s) to the
 ## moment the current hit is done; earlier presses are ignored, so clicks made
 ## while an attack (like the long three-hit combo) is still swinging don't
 ## carry over.
-@export var combo_input_window: float = 0.35
+@export var combo_input_window: float = 0.2
 ## Playback speed of the special (jump) attack. It lasts as long as its
 ## animation at this speed; meanwhile the player leaps forward with it and
 ## can't steer, dash or attack.
