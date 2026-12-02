@@ -57,8 +57,9 @@ var dashing := false:
 		if value and not dashing:
 			_since_dash_end = 0.0
 			# Roll straight along the dash, not while still turning towards it.
+			_turn_offset = 0.0
 			if is_inside_tree():
-				_yaw = _parent_yaw()
+				_last_heading = _parent_yaw()
 		dashing = value
 
 ## True while the player attacks; set through set_attack().
@@ -67,8 +68,8 @@ var attacking := false
 ## True while the player does the special (jump) attack (set by Player).
 var special_attacking := false:
 	set(value):
-		if value and not special_attacking and is_inside_tree():
-			_yaw = _parent_yaw()  # Strike straight ahead.
+		if value and not special_attacking:
+			_ease_turns_for = ATTACK_TURN_EASE  # Ease into the aim, then follow.
 		special_attacking = value
 
 const BLEND_PARAM := &"parameters/Locomotion/blend_position"
@@ -96,6 +97,10 @@ const RECOVER_SPEED := 1.5
 const RECOVER_GRACE := 0.12
 ## The roll counts as finished this close to its clip's end (s of clip time).
 const ROLL_END_MARGIN := 0.03
+## At the start of an attack, turns of the player's facing (towards the aim)
+## are eased for this long (s); after that they come from the attack's own
+## turn (root rotation) and are followed exactly, so the feet don't twist.
+const ATTACK_TURN_EASE := 0.06
 ## A jump bigger than this in one frame (metres) is a teleport, not movement.
 const TELEPORT_DISTANCE := 2.0
 
@@ -111,8 +116,13 @@ var _has_last_position := false
 var _speed := 0.0
 ## Speed used for the blend, eased so starting and stopping don't pop.
 var _blend_value := 0.0
-## World yaw the body currently faces (eases towards the parent's).
-var _yaw := 0.0
+## How far the body is still turned from the player's facing (radians);
+## eases to 0, so sudden facing changes turn the body smoothly.
+var _turn_offset := 0.0
+## The player's facing last frame (radians), to see how much it turned.
+var _last_heading := 0.0
+## Time left (s) in which facing turns are eased even while attacking.
+var _ease_turns_for := 0.0
 ## Time since the last dash ended (s).
 var _since_dash_end := INF
 ## Attack clip names, in the order of the Attack selector's inputs (the
@@ -134,7 +144,7 @@ func _ready() -> void:
 		set_process(false)
 		return
 	_sprint_ground_speed = _clip_ground_speed(_clip_of(&"Locomotion/Sprint")) * run_stride_correction
-	_yaw = _parent_yaw()
+	_last_heading = _parent_yaw()
 	_idle_clips = _selector_inputs(&"Locomotion/Idle")
 	_play_idle(randi() % _idle_clips.size())
 
@@ -156,8 +166,42 @@ func get_dash_root_motion() -> PackedVector2Array:
 	return get_root_motion(_clip_of(&"Dash"))
 
 
-## Lengths (s, at speed 1) of the attack clips Player's simulation picks from,
-## in selector order. Works on the dedicated server too.
+## Names of the attack clips Player's simulation picks from, in selector
+## order (the index it passes to set_attack()). Works on the dedicated server
+## too, like the other get_attack_* functions.
+func get_attack_clips() -> PackedStringArray:
+	_attack_clips = _selector_inputs(&"Attack")
+	return _attack_clips.duplicate()
+
+
+## When each attack clip's last hit is done (s of clip time, "strike_end"
+## metadata from the library build; the clip's end if missing), in selector
+## order. A combo chains into the next attack from there.
+func get_attack_strike_ends() -> PackedFloat32Array:
+	var ends := PackedFloat32Array()
+	for clip in get_attack_clips():
+		var animation := _tree.get_animation(SWORD_LIBRARY + clip)
+		ends.append(animation.get_meta(&"strike_end", animation.length))
+	return ends
+
+
+## Root rotation of each attack clip, in selector order (see get_root_yaw()).
+func get_attack_root_yaws() -> Array[PackedFloat32Array]:
+	var yaws: Array[PackedFloat32Array] = []
+	for clip in get_attack_clips():
+		yaws.append(get_root_yaw(SWORD_LIBRARY + clip))
+	return yaws
+
+
+## How a clip turns the character around the vertical axis (radians from its
+## start, + = towards its left), sampled at ROOT_MOTION_FPS of clip time. The
+## library build takes the turn out of clips that end facing another way and
+## stores it here, so Player turns the player with it. Empty for other clips.
+func get_root_yaw(clip: StringName) -> PackedFloat32Array:
+	return _tree.get_animation(clip).get_meta(&"root_yaw", PackedFloat32Array())
+
+
+## Lengths (s, at speed 1) of the attack clips, in selector order.
 func get_attack_lengths() -> PackedFloat32Array:
 	_attack_clips = _selector_inputs(&"Attack")
 	var lengths := PackedFloat32Array()
@@ -209,6 +253,11 @@ func get_special_root_motion() -> PackedVector2Array:
 	return get_root_motion(_clip_of(&"Special"))
 
 
+## The special attack's root rotation (see get_root_yaw()).
+func get_special_root_yaw() -> PackedFloat32Array:
+	return get_root_yaw(_clip_of(&"Special"))
+
+
 ## Plays the special attack at `speed` (Player's special_attack_speed).
 func configure_special(speed: float) -> void:
 	_tree.set(SPECIAL_RATE_PARAM, speed)
@@ -228,8 +277,7 @@ func set_attack(is_attacking: bool, index: int, count: int) -> void:
 	if _attack_clips.is_empty():
 		_attack_clips = _selector_inputs(&"Attack")
 	_tree.set(ATTACK_SELECT_PARAM, _attack_clips[posmod(index, _attack_clips.size())])
-	if is_inside_tree():
-		_yaw = _parent_yaw()  # Strike straight ahead.
+	_ease_turns_for = ATTACK_TURN_EASE  # Ease into the aim, then follow.
 
 
 ## Shows the player's color as a ring at the feet (the textured body stays
@@ -267,10 +315,19 @@ func _update_speed(delta: float) -> void:
 
 
 func _update_facing(delta: float) -> void:
-	# The simulation turns the Pivot instantly; the body follows smoothly.
-	var target := _parent_yaw()
-	_yaw = lerp_angle(_yaw, target, 1.0 - exp(-turn_speed * delta))
-	rotation.y = wrapf(_yaw - target, -PI, PI)
+	# The simulation turns the Pivot instantly; the body eases into sudden
+	# turns (keeping its old heading for a moment and catching up). During an
+	# attack, after its first moment, turns come from the attack's own turn
+	# (root rotation) and are followed exactly instead.
+	var heading := _parent_yaw()
+	var turn := wrapf(heading - _last_heading, -PI, PI)
+	_last_heading = heading
+	_ease_turns_for -= delta
+	var follow_exactly := (attacking or special_attacking) and _ease_turns_for <= 0.0
+	if not follow_exactly:
+		_turn_offset -= turn
+	_turn_offset = wrapf(_turn_offset, -PI, PI) * exp(-turn_speed * delta)
+	rotation.y = _turn_offset
 
 
 func _update_animation(delta: float) -> void:

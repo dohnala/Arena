@@ -3,42 +3,69 @@
 [sub_resource type="AnimationNodeTimeScale" id="AnimationNodeTimeScale_exhnm"]
 
 [sub_resource type="AnimationNodeTransition" id="AnimationNodeTransition_g7cfx"]
-xfade_time = 0.15
-input_0/name = "attack_quick"
+xfade_time = 0.12
+input_0/name = "attack_slash_1"
 input_0/auto_advance = false
 input_0/break_loop_at_end = false
 input_0/reset = true
-input_1/name = "slash_overhead"
+input_1/name = "attack_slash_2"
 input_1/auto_advance = false
 input_1/break_loop_at_end = false
 input_1/reset = true
-input_2/name = "slash_sweep"
+input_2/name = "attack_spin_low"
 input_2/auto_advance = false
 input_2/break_loop_at_end = false
 input_2/reset = true
+input_3/name = "attack_spin_high"
+input_3/auto_advance = false
+input_3/break_loop_at_end = false
+input_3/reset = true
+input_4/name = "attack_slash_power"
+input_4/auto_advance = false
+input_4/break_loop_at_end = false
+input_4/reset = true
+input_5/name = "attack_slash_combo"
+input_5/auto_advance = false
+input_5/break_loop_at_end = false
+input_5/reset = true
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_gqfls"]
-animation = &"sword/attack_quick"
+animation = &"sword/attack_slash_1"
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_5lrhl"]
-animation = &"sword/slash_overhead"
+animation = &"sword/attack_slash_2"
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_65suf"]
-animation = &"sword/slash_sweep"
+animation = &"sword/attack_slash_combo"
 
-[sub_resource type="AnimationNodeBlendTree" id="AnimationNodeBlendTree_75llh"]
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_75llh"]
+animation = &"sword/attack_slash_power"
+
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_edbyt"]
+animation = &"sword/attack_spin_high"
+
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_mthtx"]
+animation = &"sword/attack_spin_low"
+
+[sub_resource type="AnimationNodeBlendTree" id="AnimationNodeBlendTree_mmdep"]
 nodes/output/position = Vector2(780, 100)
 nodes/Select/node = SubResource("AnimationNodeTransition_g7cfx")
 nodes/Select/position = Vector2(300, 100)
-nodes/attack_quick/node = SubResource("AnimationNodeAnimation_gqfls")
-nodes/attack_quick/position = Vector2(0, 0)
-nodes/slash_overhead/node = SubResource("AnimationNodeAnimation_5lrhl")
-nodes/slash_overhead/position = Vector2(0, 140)
-nodes/slash_sweep/node = SubResource("AnimationNodeAnimation_65suf")
-nodes/slash_sweep/position = Vector2(0, 280)
+nodes/attack_slash_1/node = SubResource("AnimationNodeAnimation_gqfls")
+nodes/attack_slash_1/position = Vector2(0, 0)
+nodes/attack_slash_2/node = SubResource("AnimationNodeAnimation_5lrhl")
+nodes/attack_slash_2/position = Vector2(0, 140)
+nodes/attack_spin_low/node = SubResource("AnimationNodeAnimation_mthtx")
+nodes/attack_spin_low/position = Vector2(0, 280)
+nodes/attack_spin_high/node = SubResource("AnimationNodeAnimation_edbyt")
+nodes/attack_spin_high/position = Vector2(0, 420)
+nodes/attack_slash_power/node = SubResource("AnimationNodeAnimation_75llh")
+nodes/attack_slash_power/position = Vector2(0, 560)
+nodes/attack_slash_combo/node = SubResource("AnimationNodeAnimation_65suf")
+nodes/attack_slash_combo/position = Vector2(0, 700)
 nodes/Rate/node = SubResource("AnimationNodeTimeScale_exhnm")
 nodes/Rate/position = Vector2(560, 100)
-node_connections = [&"output", 0, &"Rate", &"Select", 0, &"attack_quick", &"Select", 1, &"slash_overhead", &"Select", 2, &"slash_sweep", &"Rate", 0, &"Select"]
+node_connections = [&"output", 0, &"Rate", &"Select", 0, &"attack_slash_1", &"Select", 1, &"attack_slash_2", &"Select", 2, &"attack_spin_low", &"Select", 3, &"attack_spin_high", &"Select", 4, &"attack_slash_power", &"Select", 5, &"attack_slash_combo", &"Rate", 0, &"Select"]
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_mmdep"]
 animation = &"sword/roll_quick"
@@ -188,7 +215,7 @@ advance_mode = 2
 advance_condition = &"special_done"
 
 [resource]
-states/Attack/node = SubResource("AnimationNodeBlendTree_75llh")
+states/Attack/node = SubResource("AnimationNodeBlendTree_mmdep")
 states/Attack/position = Vector2(640, 180)
 states/Dash/node = SubResource("AnimationNodeBlendTree_48sgs")
 states/Dash/position = Vector2(400, 260)

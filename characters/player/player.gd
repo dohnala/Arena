@@ -33,15 +33,20 @@ extends CharacterBody3D
 @export var dash_cooldown: float = 2.0
 
 @export_group("Attack")
-## Playback speed of the sword attack animations. Each attack lasts as long
-## as its animation (its length divided by this); meanwhile the player stands
-## still. Attacking again during an attack queues a follow-up (a combo); a
-## dash cancels the attack.
+## Playback speed of the sword attack animations. An attack lasts as long as
+## its animation (its length divided by this); meanwhile the player moves only
+## with the attack's own steps. A dash cancels it.
+##
+## Combo: the first attack is attack_slash_1. Pressing again during an attack
+## queues the next one, which starts as soon as the current hit is done:
+## attack_slash_2, then a finisher (attack_spin_low, attack_spin_high or
+## attack_slash_power, at random), then the combo starts over. Pressing twice
+## quickly (within double_press_window) plays attack_slash_combo instead, a
+## three-hit combo on its own.
 @export var attack_speed: float = 1.8
-## How far into an attack a queued follow-up attack starts (0..1 of its
-## duration). Lower = faster, more overlapping combos; 1 = only after the
-## attack's recovery has fully played.
-@export_range(0.3, 1.0) var combo_chain_point: float = 0.75
+## A second press this soon after the combo's first attack starts (s) turns it
+## into the full three-hit attack_slash_combo.
+@export var double_press_window: float = 0.2
 ## Playback speed of the special (jump) attack. It lasts as long as its
 ## animation at this speed; meanwhile the player leaps forward with it and
 ## can't steer, dash or attack.
@@ -85,17 +90,25 @@ var attack_count: int = 0:
 	set(value):
 		attack_count = value
 		_show_attack()
+## Direction the attack started in (its root motion and turn are relative to
+## it).
 var attack_direction: Vector3 = Vector3.ZERO
 var attack_elapsed: float = 0.0
+## Which step of the combo the current attack is (see COMBO_*).
+var combo_step: int = 0
 ## Attack pressed during an attack: chain another one (aimed at `queued_aim`).
 var attack_queued: bool = false
 var queued_aim: Vector3 = Vector3.ZERO
 
-## Lengths (s, at speed 1) of the attack clips, and the path each moves the
-## player along (root motion, see PlayerModel.get_root_motion()), from the
-## model.
+## Per attack clip (in the model's selector order), from the model: name,
+## length (s, at speed 1), when its last hit is done (s of clip time), the path
+## it moves the player along and how it turns the player (root motion and
+## root rotation, see PlayerModel.get_root_motion() / get_root_yaw()).
+var _attack_clips := PackedStringArray()
 var _attack_lengths := PackedFloat32Array([1.0])
+var _attack_strike_ends := PackedFloat32Array([1.0])
 var _attack_paths: Array[PackedVector2Array] = []
+var _attack_yaws: Array[PackedFloat32Array] = []
 
 ## Special (jump) attack in progress; passed on to the model.
 var is_special_attacking: bool = false:
@@ -109,9 +122,21 @@ var queued_special: bool = false
 ## The roll's path (root motion) and length (s, at speed 1), from the model.
 var _dash_path := PackedVector2Array()
 var _dash_clip_length := 1.0
-## Length (s, at speed 1) of the special attack clip and its leap's path.
+## Length (s, at speed 1) of the special attack clip, its leap's path and
+## turn.
 var _special_length := 1.0
 var _special_path := PackedVector2Array()
+var _special_yaw := PackedFloat32Array()
+
+## Combo steps (combo_step) and the clips they play.
+const COMBO_OPENER := 1
+const COMBO_SECOND := 2
+const COMBO_FINISHER := 3
+const COMBO_FULL := 4
+const OPENER_CLIP := &"attack_slash_1"
+const SECOND_CLIP := &"attack_slash_2"
+const FINISHER_CLIPS: Array[StringName] = [&"attack_spin_low", &"attack_spin_high", &"attack_slash_power"]
+const FULL_COMBO_CLIP := &"attack_slash_combo"
 
 
 func _ready() -> void:
@@ -121,11 +146,15 @@ func _ready() -> void:
 	model.configure_dash(dash_duration)
 	_dash_path = model.get_dash_root_motion()
 	_dash_clip_length = model.get_dash_length()
+	_attack_clips = model.get_attack_clips()
 	_attack_lengths = model.get_attack_lengths()
+	_attack_strike_ends = model.get_attack_strike_ends()
 	_attack_paths = model.get_attack_root_motions()
+	_attack_yaws = model.get_attack_root_yaws()
 	model.configure_attack(attack_speed)
 	_special_length = model.get_special_length()
 	_special_path = model.get_special_root_motion()
+	_special_yaw = model.get_special_root_yaw()
 	model.configure_special(special_attack_speed)
 
 
@@ -168,9 +197,13 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 			queued_aim = _clean_direction(aim)
 	elif attack_pressed:
 		if can_attack():
-			start_attack(_clean_direction(aim))
+			start_attack(_clean_direction(aim), COMBO_OPENER)
+		elif is_attacking and combo_step == COMBO_OPENER and not attack_queued \
+				and attack_elapsed <= double_press_window:
+			# Pressed twice quickly: the full three-hit combo instead.
+			start_attack(_clean_direction(aim), COMBO_FULL)
 		elif is_attacking and not (attack_queued and queued_special):
-			# Combo: chain another attack when this one reaches the chain point.
+			# Combo: the next attack starts when this one's hit is done.
 			attack_queued = true
 			queued_special = false
 			queued_aim = _clean_direction(aim)
@@ -207,7 +240,7 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 func get_sim_state() -> Array:
 	return [position, get_yaw(), facing_direction, is_dashing, dash_direction, dash_elapsed, dash_cooldown_left, velocity,
 		is_attacking, attack_elapsed, attack_direction, attack_index, attack_count, attack_queued, queued_aim,
-		is_special_attacking, special_elapsed, queued_special]
+		is_special_attacking, special_elapsed, queued_special, combo_step]
 
 
 func set_sim_state(state: Array) -> void:
@@ -229,6 +262,7 @@ func set_sim_state(state: Array) -> void:
 	is_special_attacking = state[15]
 	special_elapsed = state[16]
 	queued_special = state[17]
+	combo_step = state[18]
 
 
 ## Which way the capsule faces, as a rotation around the vertical axis.
@@ -257,6 +291,7 @@ func can_dash() -> bool:
 func start_dash() -> void:
 	is_attacking = false
 	attack_queued = false
+	combo_step = 0
 	is_dashing = true
 	dash_elapsed = 0.0
 	dash_direction = facing_direction
@@ -270,7 +305,7 @@ func process_dash(delta: float) -> void:
 	var rate := _dash_clip_length / dash_duration
 	var before := dash_elapsed
 	dash_elapsed = min(dash_elapsed + delta, dash_duration)
-	_follow_root_motion(_dash_path, before * rate, dash_elapsed * rate, dash_direction, delta)
+	_follow_root_motion(_dash_path, _root_clip_time(before, rate), _root_clip_time(dash_elapsed, rate), dash_direction, delta)
 
 	if dash_elapsed >= dash_duration:
 		is_dashing = false
@@ -288,9 +323,11 @@ func can_attack() -> bool:
 	return not is_attacking and not is_dashing and not is_special_attacking
 
 
-## `aim`: direction to strike in; zero = the way the player faces.
-func start_attack(aim: Vector3) -> void:
-	attack_index = _next_attack_index()
+## Starts combo step `step` (see COMBO_*). `aim`: direction to strike in;
+## zero = the way the player faces.
+func start_attack(aim: Vector3, step: int) -> void:
+	combo_step = step
+	attack_index = _attack_clip_for(step)
 	attack_count += 1
 	attack_elapsed = 0.0
 	attack_queued = false
@@ -302,30 +339,51 @@ func start_attack(aim: Vector3) -> void:
 
 
 func process_attack(delta: float) -> void:
-	# The player follows the attack's own steps (root motion) and otherwise
-	# stands still until it ends.
+	# The player follows the attack's own steps and turns (root motion and
+	# rotation) and otherwise stands still until it ends.
 	var before := attack_elapsed
 	attack_elapsed = min(attack_elapsed + delta, get_attack_duration())
-	_follow_root_motion(_attack_paths[attack_index], before * attack_speed, attack_elapsed * attack_speed, attack_direction, delta)
-	if attack_queued and attack_elapsed >= get_attack_duration() * combo_chain_point:
+	_follow_root_motion(_attack_paths[attack_index], _root_clip_time(before, attack_speed), _root_clip_time(attack_elapsed, attack_speed), attack_direction, delta)
+	_follow_root_rotation(_attack_yaws[attack_index], _root_clip_time(attack_elapsed, attack_speed))
+	if attack_queued and attack_elapsed * attack_speed >= _attack_strike_ends[attack_index]:
+		# The hit is done: straight into the next attack.
 		if queued_special:
 			start_special(queued_aim)
 		else:
-			start_attack(queued_aim)
+			start_attack(queued_aim, _next_combo_step())
 	elif attack_elapsed >= get_attack_duration():
 		is_attacking = false
+		combo_step = 0
 
 
-## A random attack clip, never the same one twice in a row. Seeded from the
-## player and attack number (not a random generator), so the server, the
-## owner's prediction and replays all pick the same clip.
-func _next_attack_index() -> int:
-	var count := _attack_lengths.size()
-	if count < 2:
-		return 0
-	var pick := posmod(hash([get_peer_id(), attack_count]), count - 1)
-	# Skip over the current clip: pick from the other count - 1.
-	return pick if pick < attack_index else pick + 1
+func _next_combo_step() -> int:
+	match combo_step:
+		COMBO_OPENER:
+			return COMBO_SECOND
+		COMBO_SECOND:
+			return COMBO_FINISHER
+		_:
+			return COMBO_OPENER  # After a finisher or the full combo: start over.
+
+
+## Index (in the model's attack clips) of the clip for combo step `step`.
+## The finisher is picked at random, seeded from the player and attack number
+## (not a random generator), so the server, the owner's prediction and replays
+## all pick the same one.
+func _attack_clip_for(step: int) -> int:
+	match step:
+		COMBO_SECOND:
+			return _clip_index(SECOND_CLIP)
+		COMBO_FULL:
+			return _clip_index(FULL_COMBO_CLIP)
+		COMBO_FINISHER:
+			return _clip_index(FINISHER_CLIPS[posmod(hash([get_peer_id(), attack_count]), FINISHER_CLIPS.size())])
+		_:
+			return _clip_index(OPENER_CLIP)
+
+
+func _clip_index(clip: StringName) -> int:
+	return maxi(_attack_clips.find(clip), 0)
 
 
 ## How long the special attack lasts: its animation at `special_attack_speed`.
@@ -334,11 +392,13 @@ func get_special_duration() -> float:
 
 
 ## Jump attack: the player leaps forward along the attack direction with the
-## animation (root motion) and can't steer, dash or attack until it ends. `aim`: direction to strike in; zero = the way the player
-## faces. Also ends a primary attack it follows.
+## animation (root motion and rotation) and can't steer, dash or attack until
+## it ends. `aim`: direction to strike in; zero = the way the player faces.
+## Also ends a primary attack it follows.
 func start_special(aim: Vector3) -> void:
 	is_attacking = false
 	attack_queued = false
+	combo_step = 0
 	queued_special = false
 	special_elapsed = 0.0
 	attack_direction = aim if aim != Vector3.ZERO else facing_direction
@@ -351,10 +411,20 @@ func start_special(aim: Vector3) -> void:
 func process_special(delta: float) -> void:
 	var before := special_elapsed
 	special_elapsed = min(special_elapsed + delta, get_special_duration())
-	_follow_root_motion(_special_path, before * special_attack_speed, special_elapsed * special_attack_speed, attack_direction, delta)
+	_follow_root_motion(_special_path, _root_clip_time(before, special_attack_speed), _root_clip_time(special_elapsed, special_attack_speed), attack_direction, delta)
+	_follow_root_rotation(_special_yaw, _root_clip_time(special_elapsed, special_attack_speed))
 	if special_elapsed >= get_special_duration():
 		is_special_attacking = false
 		velocity = Vector3.ZERO
+
+
+## Clip time for root motion after `elapsed` seconds of an action played at
+## `rate`. The animation starts a physics tick after the action (the
+## AnimationTree spends its first update switching to it), so root motion runs
+## one tick behind too; otherwise the player would turn and move a tick ahead
+## of the pose, and fast spins would sweep the feet around.
+static func _root_clip_time(elapsed: float, rate: float) -> float:
+	return maxf(elapsed - 1.0 / Engine.physics_ticks_per_second, 0.0) * rate
 
 
 ## Moves the player along a root-motion `path` (see PlayerModel.
@@ -367,6 +437,19 @@ func _follow_root_motion(path: PackedVector2Array, from: float, to: float, forwa
 	velocity = (forward * step.y + left * step.x) / delta
 	move_and_slide()
 	velocity = Vector3.ZERO
+
+
+## Turns the player by a root-rotation `yaws` (see PlayerModel.get_root_yaw())
+## at clip time `time`, relative to the attack direction. The facing follows,
+## so after the attack the player faces where the body ended up.
+func _follow_root_rotation(yaws: PackedFloat32Array, time: float) -> void:
+	if yaws.is_empty():
+		return
+	var f := clampf(time * PlayerModel.ROOT_MOTION_FPS, 0.0, yaws.size() - 1)
+	var i := int(f)
+	var yaw := yaws[yaws.size() - 1] if i >= yaws.size() - 1 else lerpf(yaws[i], yaws[i + 1], f - i)
+	pivot.basis = Basis(Vector3.UP, yaw) * Basis.looking_at(attack_direction)
+	facing_direction = -pivot.basis.z
 
 
 ## Offset along a root-motion path at clip time `time` (interpolated).
