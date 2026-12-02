@@ -1,0 +1,40 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://characters/player/player_model.tscn" id="1_model"]
+[ext_resource type="AnimationLibrary" path="res://characters/animations/sword_and_shield.res" id="2_sword"]
+[ext_resource type="AnimationLibrary" uid="uid://4c5sf1gy0d8t" path="res://addons/Animation Library[Standard]/Godot/AnimationLibrary_Godot_Standard.glb" id="3_quaternius"]
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_floor"]
+size = Vector2(12, 12)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_floor"]
+albedo_color = Color(0.55, 0.55, 0.58, 1)
+
+; Editor preview of every animation on the warrior (sword in hand).
+; Select the AnimationPlayer node, pick a clip in the Animation panel's
+; dropdown and press play. "sword/..." = Mixamo Sword And Shield + rolls (as
+; the game uses them: in place; attacks and rolls have their forward movement
+; removed because the game moves the player), no prefix = Universal Animation
+; Library (Quaternius).
+[node name="AnimationPreview" type="Node3D"]
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+mesh = SubResource("PlaneMesh_floor")
+surface_material_override/0 = SubResource("StandardMaterial3D_floor")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.354, 0.354, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 8, 0)
+shadow_enabled = true
+
+[node name="PlayerModel" parent="." instance=ExtResource("1_model")]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 1, 0)
+
+[node name="AnimationTree" parent="PlayerModel"]
+active = false
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+root_node = NodePath("../PlayerModel/Body")
+libraries = {
+&"": ExtResource("3_quaternius"),
+&"sword": ExtResource("2_sword")
+}
