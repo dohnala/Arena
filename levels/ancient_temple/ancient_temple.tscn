@@ -15,6 +15,7 @@
 [ext_resource type="PackedScene" path="res://levels/ancient_temple/props/banner/banner.tscn" id="14_banner"]
 [ext_resource type="PackedScene" uid="uid://cbam26hy5s8yn" path="res://levels/ancient_temple/props/obstacle_block/obstacle_block.tscn" id="14_y2go8"]
 [ext_resource type="Material" uid="uid://byufng2y682qg" path="res://levels/ancient_temple/materials/abyss_rock_material.tres" id="15_abyss"]
+[ext_resource type="PackedScene" path="res://enemies/dummy/dummy.tscn" id="16_dummy"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_j20yj"]
 size = Vector3(32, 2, 32)
@@ -289,3 +290,62 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, -10.01, -0.5)
 cast_shadow = 0
 mesh = SubResource("BoxMesh_bottom")
 surface_material_override/0 = ExtResource("15_abyss")
+
+[node name="Enemies" type="Node3D" parent="."]
+
+[node name="Single" type="Node3D" parent="Enemies"]
+
+[node name="DummySmall" parent="Enemies/Single" instance=ExtResource("16_dummy")]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, -9, 0, 2)
+size = 0
+
+[node name="DummyMedium" parent="Enemies/Single" instance=ExtResource("16_dummy")]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 0, 0, -8)
+
+[node name="DummyBig" parent="Enemies/Single" instance=ExtResource("16_dummy")]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 9, 0, -8)
+size = 2
+
+[node name="SmallPack" type="Node3D" parent="Enemies"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7, 0, 11)
+
+[node name="DummySmall1" parent="Enemies/SmallPack" instance=ExtResource("16_dummy")]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 0, 0, 1.6)
+size = 0
+
+[node name="DummySmall2" parent="Enemies/SmallPack" instance=ExtResource("16_dummy")]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 1.52, 0, 0.49)
+size = 0
+
+[node name="DummySmall3" parent="Enemies/SmallPack" instance=ExtResource("16_dummy")]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 0.94, 0, -1.29)
+size = 0
+
+[node name="DummySmall4" parent="Enemies/SmallPack" instance=ExtResource("16_dummy")]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, -0.94, 0, -1.29)
+size = 0
+
+[node name="DummySmall5" parent="Enemies/SmallPack" instance=ExtResource("16_dummy")]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, -1.52, 0, 0.49)
+size = 0
+
+[node name="MixedGroup" type="Node3D" parent="Enemies"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0, 11)
+
+[node name="DummyBig" parent="Enemies/MixedGroup" instance=ExtResource("16_dummy")]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 0, 0, 1)
+size = 2
+
+[node name="DummyMedium1" parent="Enemies/MixedGroup" instance=ExtResource("16_dummy")]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, -2.2, 0, -0.6)
+
+[node name="DummyMedium2" parent="Enemies/MixedGroup" instance=ExtResource("16_dummy")]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 2.2, 0, -0.6)
+
+[node name="DummySmall1" parent="Enemies/MixedGroup" instance=ExtResource("16_dummy")]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, -0.9, 0, -1.9)
+size = 0
+
+[node name="DummySmall2" parent="Enemies/MixedGroup" instance=ExtResource("16_dummy")]
+transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 0.9, 0, -1.9)
+size = 0
