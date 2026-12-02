@@ -25,6 +25,7 @@ const MAX_SERVER_QUEUE := 6
 ## Bits of the per-input button byte sent to the server.
 const BUTTON_DASH := 1
 const BUTTON_ATTACK := 2
+const BUTTON_SPECIAL := 4
 ## Client: unacknowledged inputs kept for replay.
 const MAX_HISTORY := 120
 ## A server correction bigger than this (metres) jumps instead of fading.
@@ -49,14 +50,14 @@ var role: Role = Role.INTERPOLATED
 @onready var player_input: PlayerInput = $"../PlayerInput"
 
 # SERVER
-var _input_queue: Array[Dictionary] = []  # {seq, dir, dash, attack, aim}
+var _input_queue: Array[Dictionary] = []  # {seq, dir, dash, attack, special, aim}
 var _last_received_seq := 0
 var _last_dir := Vector3.ZERO
 var _used_seq := 0
 
 # PREDICTED
 var _seq := 0
-var _history: Array[Dictionary] = []  # {seq, dir, dash, attack, aim}, not yet used by the server
+var _history: Array[Dictionary] = []  # {seq, dir, dash, attack, special, aim}, not yet used by the server
 var _pending_snapshot: Array = []
 var _last_snapshot_tick := -1
 var _visual_offset := Vector3.ZERO
@@ -102,6 +103,7 @@ func _process(delta: float) -> void:
 		player.attack_index = _interpolator.attack_index
 		player.attack_count = _interpolator.attack_count
 		player.is_attacking = _interpolator.attacking
+		player.is_special_attacking = _interpolator.special_attacking
 
 
 #region SERVER
@@ -111,15 +113,15 @@ func _server_tick(delta: float) -> void:
 	if player.is_local():
 		# Offline: our own keyboard, no network in between.
 		var sample := player_input.sample()
-		frame = {"seq": _used_seq + 1, "dir": sample.dir, "dash": sample.dash, "attack": sample.attack, "aim": sample.aim}
+		frame = {"seq": _used_seq + 1, "dir": sample.dir, "dash": sample.dash, "attack": sample.attack, "special": sample.special, "aim": sample.aim}
 	elif not _input_queue.is_empty():
 		frame = _input_queue.pop_front()
 		_last_dir = frame.dir
 	else:
 		# Input is late: keep moving the way the player last moved.
-		frame = {"seq": _used_seq, "dir": _last_dir, "dash": false, "attack": false, "aim": Vector3.ZERO}
+		frame = {"seq": _used_seq, "dir": _last_dir, "dash": false, "attack": false, "special": false, "aim": Vector3.ZERO}
 
-	player.simulate(frame.dir, frame.dash, frame.attack, frame.aim, delta)
+	player.simulate(frame.dir, frame.dash, frame.attack, frame.special, frame.aim, delta)
 	_used_seq = frame.seq
 	_publish_snapshot()
 
@@ -130,7 +132,8 @@ func _publish_snapshot() -> void:
 
 ## Client → server: the newest inputs. `directions` are ground (x, z) vectors,
 ## oldest first; the last one has sequence number `newest_seq`. `buttons` has
-## one byte per input: bit 0 = dash, bit 1 = attack (see BUTTON_*). `aims`
+## one byte per input: bit 0 = dash, bit 1 = attack, bit 2 = special attack
+## (see BUTTON_*). `aims`
 ## has one ground (x, z) attack direction per input (zero = none).
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _rpc_receive_inputs(newest_seq: int, directions: PackedVector2Array, buttons: PackedByteArray, aims: PackedVector2Array) -> void:
@@ -143,7 +146,7 @@ func _rpc_receive_inputs(newest_seq: int, directions: PackedVector2Array, button
 		var seq := first_seq + i
 		if seq <= _last_received_seq:
 			continue  # Already have it (inputs are sent several times).
-		_input_queue.append({"seq": seq, "dir": Vector3(directions[i].x, 0, directions[i].y), "dash": (buttons[i] & BUTTON_DASH) != 0, "attack": (buttons[i] & BUTTON_ATTACK) != 0, "aim": Vector3(aims[i].x, 0, aims[i].y)})
+		_input_queue.append({"seq": seq, "dir": Vector3(directions[i].x, 0, directions[i].y), "dash": (buttons[i] & BUTTON_DASH) != 0, "attack": (buttons[i] & BUTTON_ATTACK) != 0, "special": (buttons[i] & BUTTON_SPECIAL) != 0, "aim": Vector3(aims[i].x, 0, aims[i].y)})
 		_last_received_seq = seq
 	while _input_queue.size() > MAX_SERVER_QUEUE:
 		var dropped: Dictionary = _input_queue.pop_front()
@@ -152,6 +155,9 @@ func _rpc_receive_inputs(newest_seq: int, directions: PackedVector2Array, button
 			_input_queue[0].dash = true
 		if dropped.attack and not _input_queue[0].attack:
 			_input_queue[0].attack = true
+			_input_queue[0].aim = dropped.aim
+		if dropped.special and not _input_queue[0].special:
+			_input_queue[0].special = true
 			_input_queue[0].aim = dropped.aim
 
 #endregion
@@ -166,11 +172,11 @@ func _predicted_tick(delta: float) -> void:
 
 	var sample := player_input.sample()
 	_seq += 1
-	_history.append({"seq": _seq, "dir": sample.dir, "dash": sample.dash, "attack": sample.attack, "aim": sample.aim})
+	_history.append({"seq": _seq, "dir": sample.dir, "dash": sample.dash, "attack": sample.attack, "special": sample.special, "aim": sample.aim})
 	if _history.size() > MAX_HISTORY:
 		_history.pop_front()
 	_send_inputs()
-	player.simulate(sample.dir, sample.dash, sample.attack, sample.aim, delta)
+	player.simulate(sample.dir, sample.dash, sample.attack, sample.special, sample.aim, delta)
 
 	# Fade out the difference left by the last correction.
 	_visual_offset *= exp(-CORRECTION_FADE_SPEED * delta)
@@ -192,7 +198,7 @@ func _reconcile(server_snapshot: Array) -> void:
 	player.set_sim_state(server_snapshot.slice(2))
 	var tick_delta := 1.0 / Engine.physics_ticks_per_second
 	for frame in _history:
-		player.simulate(frame.dir, frame.dash, frame.attack, frame.aim, tick_delta)
+		player.simulate(frame.dir, frame.dash, frame.attack, frame.special, frame.aim, tick_delta)
 
 	var error := predicted_position - player.position
 	last_correction = error.length()
@@ -212,7 +218,7 @@ func _send_inputs() -> void:
 	for i in range(_history.size() - count, _history.size()):
 		var frame: Dictionary = _history[i]
 		directions.append(Vector2(frame.dir.x, frame.dir.z))
-		buttons.append((BUTTON_DASH if frame.dash else 0) | (BUTTON_ATTACK if frame.attack else 0))
+		buttons.append((BUTTON_DASH if frame.dash else 0) | (BUTTON_ATTACK if frame.attack else 0) | (BUTTON_SPECIAL if frame.special else 0))
 		aims.append(Vector2(frame.aim.x, frame.aim.z))
 	var newest_seq: int = _history.back().seq
 
@@ -242,8 +248,9 @@ func _on_snapshot_received(value: Array) -> void:
 func _apply_snapshot(value: Array) -> void:
 	_pending_snapshot = value
 	# value = [tick, seq, ...Player.get_sim_state()]; state[3] is is_dashing,
-	# state[8] is_attacking, state[11] attack_index, state[12] attack_count.
-	_interpolator.push(value[0], value[2], value[3], value[5], value[10], value[13], value[14])
+	# state[8] is_attacking, state[11] attack_index, state[12] attack_count,
+	# state[15] is_special_attacking.
+	_interpolator.push(value[0], value[2], value[3], value[5], value[10], value[13], value[14], value[17])
 
 
 func _release_delayed_snapshots() -> void:

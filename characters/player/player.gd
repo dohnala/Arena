@@ -25,12 +25,9 @@ extends CharacterBody3D
 			_apply_color()
 
 @export_group("Dash")
-## How far one dash travels, in metres (if nothing blocks it). The dash plays
-## the Roll animation, which travels a fixed distance for the body's size:
-## PlayerModel warns when these differ enough for the roll to slide.
-@export var dash_distance: float = 5.0
-## How long the dash movement lasts, in seconds. Shorter = snappier; the roll
-## animation is sped up or slowed down to fit.
+## How long the dash lasts, in seconds: the whole roll animation is sped up or
+## slowed down to fit. Shorter = snappier. The distance comes from the roll
+## itself (root motion, about 8.8 m on the warrior); walls stop it.
 @export var dash_duration: float = 0.18
 ## Time after a dash starts before you can dash again, in seconds.
 @export var dash_cooldown: float = 2.0
@@ -45,6 +42,10 @@ extends CharacterBody3D
 ## duration). Lower = faster, more overlapping combos; 1 = only after the
 ## attack's recovery has fully played.
 @export_range(0.3, 1.0) var combo_chain_point: float = 0.75
+## Playback speed of the special (jump) attack. It lasts as long as its
+## animation at this speed; meanwhile the player leaps forward with it and
+## can't steer, dash or attack.
+@export var special_attack_speed: float = 1.5
 
 ## Turns towards the movement direction; holds the model. A getter rather than
 ## @onready because PlayerNetworking (a child) uses it before our _ready.
@@ -90,17 +91,42 @@ var attack_elapsed: float = 0.0
 var attack_queued: bool = false
 var queued_aim: Vector3 = Vector3.ZERO
 
-## Lengths (s, at speed 1) of the attack clips, from the model.
+## Lengths (s, at speed 1) of the attack clips, and the path each moves the
+## player along (root motion, see PlayerModel.get_root_motion()), from the
+## model.
 var _attack_lengths := PackedFloat32Array([1.0])
+var _attack_paths: Array[PackedVector2Array] = []
+
+## Special (jump) attack in progress; passed on to the model.
+var is_special_attacking: bool = false:
+	set(value):
+		is_special_attacking = value
+		if is_node_ready():
+			$Pivot/PlayerModel.special_attacking = value
+var special_elapsed: float = 0.0
+## The queued follow-up (see attack_queued) is the special attack.
+var queued_special: bool = false
+## The roll's path (root motion) and length (s, at speed 1), from the model.
+var _dash_path := PackedVector2Array()
+var _dash_clip_length := 1.0
+## Length (s, at speed 1) of the special attack clip and its leap's path.
+var _special_length := 1.0
+var _special_path := PackedVector2Array()
 
 
 func _ready() -> void:
 	_apply_color()
 	var model: PlayerModel = $Pivot/PlayerModel
 	model.run_speed = speed
-	model.configure_dash(dash_distance, dash_duration)
+	model.configure_dash(dash_duration)
+	_dash_path = model.get_dash_root_motion()
+	_dash_clip_length = model.get_dash_length()
 	_attack_lengths = model.get_attack_lengths()
+	_attack_paths = model.get_attack_root_motions()
 	model.configure_attack(attack_speed)
+	_special_length = model.get_special_length()
+	_special_path = model.get_special_root_motion()
+	model.configure_special(special_attack_speed)
 
 
 ## The peer that controls this player (its node name).
@@ -121,26 +147,40 @@ func _apply_color() -> void:
 
 ## Advances the player by one physics tick.
 ## `direction`: ground direction from the input (cleaned up here, because on
-## the server it comes from the network). `dash_pressed` / `attack_pressed`:
-## the button was pressed this tick. `aim`: ground direction to attack in
-## (towards the mouse cursor), or zero to attack the way the player faces.
-func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, aim: Vector3, delta: float) -> void:
+## the server it comes from the network). `dash_pressed` / `attack_pressed` /
+## `special_pressed`: the button was pressed this tick. `aim`: ground
+## direction to attack in (towards the mouse cursor), or zero to attack the
+## way the player faces.
+func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, special_pressed: bool, aim: Vector3, delta: float) -> void:
 	direction = _clean_direction(direction)
 	dash_cooldown_left = max(dash_cooldown_left - delta, 0.0)
 
 	if direction != Vector3.ZERO:
 		facing_direction = direction
 
-	if attack_pressed:
+	if special_pressed:
+		if can_attack():
+			start_special(_clean_direction(aim))
+		elif is_attacking:
+			# Finish the combo with the special attack at the chain point.
+			attack_queued = true
+			queued_special = true
+			queued_aim = _clean_direction(aim)
+	elif attack_pressed:
 		if can_attack():
 			start_attack(_clean_direction(aim))
-		elif is_attacking:
+		elif is_attacking and not (attack_queued and queued_special):
 			# Combo: chain another attack when this one reaches the chain point.
 			attack_queued = true
+			queued_special = false
 			queued_aim = _clean_direction(aim)
 	# A dash also cancels an attack in progress.
 	if dash_pressed and can_dash():
 		start_dash()
+
+	if is_special_attacking:
+		process_special(delta)
+		return
 
 	if is_attacking:
 		process_attack(delta)
@@ -166,7 +206,8 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, aim:
 ## New fields go at the end: PlayerNetworking reads position and yaw by index.
 func get_sim_state() -> Array:
 	return [position, get_yaw(), facing_direction, is_dashing, dash_direction, dash_elapsed, dash_cooldown_left, velocity,
-		is_attacking, attack_elapsed, attack_direction, attack_index, attack_count, attack_queued, queued_aim]
+		is_attacking, attack_elapsed, attack_direction, attack_index, attack_count, attack_queued, queued_aim,
+		is_special_attacking, special_elapsed, queued_special]
 
 
 func set_sim_state(state: Array) -> void:
@@ -185,6 +226,9 @@ func set_sim_state(state: Array) -> void:
 	attack_count = state[12]
 	attack_queued = state[13]
 	queued_aim = state[14]
+	is_special_attacking = state[15]
+	special_elapsed = state[16]
+	queued_special = state[17]
 
 
 ## Which way the capsule faces, as a rotation around the vertical axis.
@@ -207,7 +251,7 @@ func _clean_direction(direction: Vector3) -> Vector3:
 
 
 func can_dash() -> bool:
-	return not is_dashing and dash_cooldown_left <= 0.0
+	return not is_dashing and not is_special_attacking and dash_cooldown_left <= 0.0
 
 
 func start_dash() -> void:
@@ -221,14 +265,12 @@ func start_dash() -> void:
 
 
 func process_dash(delta: float) -> void:
-	# Constant speed, like the roll animation's own travel. The last tick only
-	# moves for the time that is left, so the total is always dash_distance.
-	var step_time: float = min(delta, dash_duration - dash_elapsed)
-	dash_elapsed += step_time
-
-	# move_and_slide keeps collisions working: walls stop or deflect the dash.
-	velocity = dash_direction * (dash_distance / dash_duration) * (step_time / delta)
-	move_and_slide()
+	# The player follows the roll's own path (root motion), the whole clip
+	# stretched over dash_duration, so the roll ends standing as the dash ends.
+	var rate := _dash_clip_length / dash_duration
+	var before := dash_elapsed
+	dash_elapsed = min(dash_elapsed + delta, dash_duration)
+	_follow_root_motion(_dash_path, before * rate, dash_elapsed * rate, dash_direction, delta)
 
 	if dash_elapsed >= dash_duration:
 		is_dashing = false
@@ -243,7 +285,7 @@ func get_attack_duration() -> float:
 
 
 func can_attack() -> bool:
-	return not is_attacking and not is_dashing
+	return not is_attacking and not is_dashing and not is_special_attacking
 
 
 ## `aim`: direction to strike in; zero = the way the player faces.
@@ -260,11 +302,16 @@ func start_attack(aim: Vector3) -> void:
 
 
 func process_attack(delta: float) -> void:
-	# Attacks are played in place: the player stands still until they end.
+	# The player follows the attack's own steps (root motion) and otherwise
+	# stands still until it ends.
+	var before := attack_elapsed
 	attack_elapsed = min(attack_elapsed + delta, get_attack_duration())
-	velocity = Vector3.ZERO
+	_follow_root_motion(_attack_paths[attack_index], before * attack_speed, attack_elapsed * attack_speed, attack_direction, delta)
 	if attack_queued and attack_elapsed >= get_attack_duration() * combo_chain_point:
-		start_attack(queued_aim)
+		if queued_special:
+			start_special(queued_aim)
+		else:
+			start_attack(queued_aim)
 	elif attack_elapsed >= get_attack_duration():
 		is_attacking = false
 
@@ -279,6 +326,58 @@ func _next_attack_index() -> int:
 	var pick := posmod(hash([get_peer_id(), attack_count]), count - 1)
 	# Skip over the current clip: pick from the other count - 1.
 	return pick if pick < attack_index else pick + 1
+
+
+## How long the special attack lasts: its animation at `special_attack_speed`.
+func get_special_duration() -> float:
+	return _special_length / special_attack_speed
+
+
+## Jump attack: the player leaps forward along the attack direction with the
+## animation (root motion) and can't steer, dash or attack until it ends. `aim`: direction to strike in; zero = the way the player
+## faces. Also ends a primary attack it follows.
+func start_special(aim: Vector3) -> void:
+	is_attacking = false
+	attack_queued = false
+	queued_special = false
+	special_elapsed = 0.0
+	attack_direction = aim if aim != Vector3.ZERO else facing_direction
+	facing_direction = attack_direction
+	velocity = Vector3.ZERO
+	pivot.basis = Basis.looking_at(attack_direction)
+	is_special_attacking = true
+
+
+func process_special(delta: float) -> void:
+	var before := special_elapsed
+	special_elapsed = min(special_elapsed + delta, get_special_duration())
+	_follow_root_motion(_special_path, before * special_attack_speed, special_elapsed * special_attack_speed, attack_direction, delta)
+	if special_elapsed >= get_special_duration():
+		is_special_attacking = false
+		velocity = Vector3.ZERO
+
+
+## Moves the player along a root-motion `path` (see PlayerModel.
+## get_root_motion()) from clip time `from` to `to`, with the clip's forward
+## pointing along `forward`. move_and_slide keeps collisions working: walls
+## stop the movement.
+func _follow_root_motion(path: PackedVector2Array, from: float, to: float, forward: Vector3, delta: float) -> void:
+	var step := _path_offset(path, to) - _path_offset(path, from)
+	var left := Vector3.UP.cross(forward)
+	velocity = (forward * step.y + left * step.x) / delta
+	move_and_slide()
+	velocity = Vector3.ZERO
+
+
+## Offset along a root-motion path at clip time `time` (interpolated).
+static func _path_offset(path: PackedVector2Array, time: float) -> Vector2:
+	if path.is_empty():
+		return Vector2.ZERO
+	var f := clampf(time * PlayerModel.ROOT_MOTION_FPS, 0.0, path.size() - 1)
+	var i := int(f)
+	if i >= path.size() - 1:
+		return path[path.size() - 1]
+	return path[i].lerp(path[i + 1], f - i)
 
 
 func _show_attack() -> void:

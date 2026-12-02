@@ -7,12 +7,19 @@ extends SceneTree
 ## mixamo_bone_map.tres (see its .import file). This script then, per clip:
 ##   - renames it (Mixamo names every clip "mixamo_com"),
 ##   - sets looping for idles and locomotion,
-##   - removes the hips' horizontal travel, so every clip plays in place (the
-##     game moves the player itself); the vertical bob stays,
+##   - removes the hips' average horizontal travel, so the clip plays in place
+##     (the game moves the player itself); the sway within each step and the
+##     vertical bob stay,
 ##   - stores that travel as metadata "root_velocity" (humanoid-normalised
 ##     units per second, x/z) so the model can match playback speed to how
 ##     fast the player moves (multiply by the skeleton's motion_scale and the
 ##     body scale to get m/s).
+## Clips in ROOT_MOTION_CLIPS (attacks and rolls, where the body steps, lunges
+## and tumbles at an uneven speed)
+## instead get their hips pinned horizontally, and the whole horizontal hips
+## path is stored as metadata "root_motion" (PackedVector2Array of x/z offsets
+## from the start, sampled at ROOT_MOTION_FPS). Player's simulation moves the
+## player along it, so the steps really move the warrior and feet don't slide.
 ##
 ## Run again after changing the mapping below or the import settings:
 ##   Godot --headless --path . --script res://characters/animations/tools/build_sword_library.gd
@@ -21,6 +28,9 @@ const PACK := "res://characters/animations/mixamo/sword_and_shield/"
 const ROLLS := "res://characters/animations/mixamo/rolls/"
 const OUTPUT := "res://characters/animations/sword_and_shield.res"
 const HIPS_TRACK := "%GeneralSkeleton:Hips"
+const ROOT_MOTION_FPS := 30.0
+## Clips whose horizontal hips motion becomes root motion (see above).
+const ROOT_MOTION_CLIPS := ["attack_quick", "slash_overhead", "slash_sweep", "attack_jump", "roll_quick", "roll_sprint", "roll_from_run", "roll_stand"]
 
 ## source file → [clip name, loops]
 const CLIPS := {
@@ -99,7 +109,10 @@ func _initialize() -> void:
 		var animation: Animation = imported.get_animation(imported.get_animation_list()[0]).duplicate(true)
 		animation.resource_name = clip_name
 		animation.loop_mode = Animation.LOOP_LINEAR if loops else Animation.LOOP_NONE
-		_make_in_place(animation)
+		if clip_name in ROOT_MOTION_CLIPS:
+			_extract_root_motion(animation)
+		else:
+			_make_in_place(animation)
 		library.add_animation(StringName(clip_name), animation)
 	var err := ResourceSaver.save(library, OUTPUT)
 	print("Saved %d clips to %s (%s)" % [library.get_animation_list().size(), OUTPUT, error_string(err)])
@@ -125,3 +138,25 @@ static func _make_in_place(animation: Animation) -> void:
 		var value: Vector3 = animation.track_get_key_value(track, i)
 		var drift := travel * ((animation.track_get_key_time(track, i) - first_time) / span)
 		animation.track_set_key_value(track, i, Vector3(value.x - drift.x, value.y, value.z - drift.z))
+
+
+## Pins the hips' x/z to where they start and stores the path they took as
+## "root_motion" (x/z offsets from the start, ROOT_MOTION_FPS samples).
+static func _extract_root_motion(animation: Animation) -> void:
+	var track := animation.find_track(NodePath(HIPS_TRACK), Animation.TYPE_POSITION_3D)
+	if track < 0 or animation.track_get_key_count(track) == 0:
+		_make_in_place(animation)
+		return
+	var start: Vector3 = animation.position_track_interpolate(track, 0.0)
+	var path := PackedVector2Array()
+	var samples := int(ceil(animation.length * ROOT_MOTION_FPS)) + 1
+	for i in samples:
+		var p: Vector3 = animation.position_track_interpolate(track, minf(i / ROOT_MOTION_FPS, animation.length))
+		path.append(Vector2(p.x - start.x, p.z - start.z))
+	animation.set_meta(&"root_motion", path)
+	animation.set_meta(&"root_motion_fps", ROOT_MOTION_FPS)
+	var end := path[path.size() - 1]
+	animation.set_meta(&"root_velocity", Vector3(end.x, 0, end.y) / maxf(animation.length, 0.001))
+	for i in animation.track_get_key_count(track):
+		var value: Vector3 = animation.track_get_key_value(track, i)
+		animation.track_set_key_value(track, i, Vector3(start.x, value.y, start.z))

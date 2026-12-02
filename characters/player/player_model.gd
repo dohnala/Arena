@@ -21,6 +21,8 @@ extends Node3D
 ##       1 → Sprint: run → TimeScale "Rate"
 ##     Dash: roll_quick → TimeScale "Rate"
 ##     Attack: Transition "Select" over the single attacks → TimeScale "Rate"
+##     Special: attack_jump → TimeScale "Rate" (the special attack; entered
+##       from Locomotion, Attack or the roll's get-up)
 ## The sprint weight reaches 1 at `run_speed` (the player's top speed). The
 ## Rate nodes make a clip's own ground speed match how fast the player really
 ## moves, so feet don't slide: each clip's travel speed is stored in its
@@ -62,24 +64,38 @@ var dashing := false:
 ## True while the player attacks; set through set_attack().
 var attacking := false
 
+## True while the player does the special (jump) attack (set by Player).
+var special_attacking := false:
+	set(value):
+		if value and not special_attacking and is_inside_tree():
+			_yaw = _parent_yaw()  # Strike straight ahead.
+		special_attacking = value
+
 const BLEND_PARAM := &"parameters/Locomotion/blend_position"
 const SPRINT_RATE_PARAM := &"parameters/Locomotion/Sprint/Rate/scale"
 const ROLL_RATE_PARAM := &"parameters/Dash/Rate/scale"
 const ATTACK_RATE_PARAM := &"parameters/Attack/Rate/scale"
 const ATTACK_SELECT_PARAM := &"parameters/Attack/Select/transition_request"
 const IDLE_SELECT_PARAM := &"parameters/Locomotion/Idle/Select/transition_request"
+const SPECIAL_RATE_PARAM := &"parameters/Special/Rate/scale"
+const SPECIAL_CONDITION := &"parameters/conditions/special"
+const SPECIAL_DONE_CONDITION := &"parameters/conditions/special_done"
 const ATTACK_CONDITION := &"parameters/conditions/attack"
 const ATTACK_DONE_CONDITION := &"parameters/conditions/attack_done"
 const DASH_CONDITION := &"parameters/conditions/dash"
 const RECOVERED_CONDITION := &"parameters/conditions/recovered"
 ## Animation libraries are prefixed with their name ("sword/run").
 const SWORD_LIBRARY := "sword/"
+## Sample rate of the "root_motion" paths (set by the library build script).
+const ROOT_MOTION_FPS := 30.0
 ## After a dash, moving faster than this (m/s) means the player is running
 ## again, so the get-up part of the roll is skipped.
 const RECOVER_SPEED := 1.5
 ## Ignore speed for this long after a dash ends (s): the measured speed is
 ## still falling from the dash itself.
 const RECOVER_GRACE := 0.12
+## The roll counts as finished this close to its clip's end (s of clip time).
+const ROLL_END_MARGIN := 0.03
 ## A jump bigger than this in one frame (metres) is a teleport, not movement.
 const TELEPORT_DISTANCE := 2.0
 
@@ -99,8 +115,6 @@ var _blend_value := 0.0
 var _yaw := 0.0
 ## Time since the last dash ended (s).
 var _since_dash_end := INF
-## How long the roll's get-up part lasts at the dash playback rate (s).
-var _getup_time := 0.0
 ## Attack clip names, in the order of the Attack selector's inputs (the
 ## index Player's simulation picks).
 var _attack_clips: PackedStringArray = []
@@ -125,21 +139,21 @@ func _ready() -> void:
 	_play_idle(randi() % _idle_clips.size())
 
 
-## Fits the roll to the player's dash: plays it at the rate where the roll's
-## own travel speed equals the dash speed, and warns if `distance` differs
-## from how far the whole roll travels on this body (the difference would
-## show as sliding).
-func configure_dash(distance: float, duration: float) -> void:
-	var clip := _clip_of(&"Dash")
-	var animation := _tree.get_animation(clip)
-	var clip_speed := _clip_ground_speed(clip)
-	var rate := (distance / duration) / clip_speed
-	var roll_distance := clip_speed * animation.length
-	if absf(distance - roll_distance) > roll_distance * 0.15:
-		push_warning("Dash distance %.2f m differs from the roll animation's %.2f m; the roll will slide." % [distance, roll_distance])
-	_tree.set(ROLL_RATE_PARAM, rate)
-	# Whatever is left of the roll after the dash ends.
-	_getup_time = maxf(animation.length / rate - duration, 0.0)
+## Fits the roll to the player's dash: the whole clip plays over `duration`
+## seconds while Player moves the player along its path (get_dash_root_motion()),
+## so the roll ends standing and facing forward exactly when the dash ends.
+func configure_dash(duration: float) -> void:
+	_tree.set(ROLL_RATE_PARAM, get_dash_length() / duration)
+
+
+## Length (s, at speed 1) of the dash roll clip.
+func get_dash_length() -> float:
+	return _tree.get_animation(_clip_of(&"Dash")).length
+
+
+## The dash roll's root motion (see get_root_motion()).
+func get_dash_root_motion() -> PackedVector2Array:
+	return get_root_motion(_clip_of(&"Dash"))
 
 
 ## Lengths (s, at speed 1) of the attack clips Player's simulation picks from,
@@ -152,10 +166,52 @@ func get_attack_lengths() -> PackedFloat32Array:
 	return lengths
 
 
+## Root motion of each attack clip, in selector order (see get_root_motion()).
+func get_attack_root_motions() -> Array[PackedVector2Array]:
+	if _attack_clips.is_empty():
+		_attack_clips = _selector_inputs(&"Attack")
+	var paths: Array[PackedVector2Array] = []
+	for clip in _attack_clips:
+		paths.append(get_root_motion(SWORD_LIBRARY + clip))
+	return paths
+
+
+## The horizontal path a clip's hips take, as offsets (m, on this body) from
+## where they start: x = to the character's left, y = forward. Sampled at
+## ROOT_MOTION_FPS of clip time. The library build pins the hips in the clip
+## and stores this path instead, so Player moves the player along it and the
+## steps and lunges really move the warrior. Empty for clips without it.
+func get_root_motion(clip: StringName) -> PackedVector2Array:
+	var animation := _tree.get_animation(clip)
+	var path: PackedVector2Array = animation.get_meta(&"root_motion", PackedVector2Array())
+	var skeleton: Skeleton3D = _body.get_node("%GeneralSkeleton")
+	var scale := skeleton.motion_scale * _body.scale.y
+	var scaled := PackedVector2Array()
+	for offset in path:
+		scaled.append(offset * scale)
+	return scaled
+
+
 ## Plays attacks at `speed` (Player's attack_speed), in step with the
 ## simulation.
 func configure_attack(speed: float) -> void:
 	_tree.set(ATTACK_RATE_PARAM, speed)
+
+
+## Length (s, at speed 1) of the special attack clip, for Player's
+## simulation. Works on the dedicated server too.
+func get_special_length() -> float:
+	return _tree.get_animation(_clip_of(&"Special")).length
+
+
+## The special attack's root motion (see get_root_motion()).
+func get_special_root_motion() -> PackedVector2Array:
+	return get_root_motion(_clip_of(&"Special"))
+
+
+## Plays the special attack at `speed` (Player's special_attack_speed).
+func configure_special(speed: float) -> void:
+	_tree.set(SPECIAL_RATE_PARAM, speed)
 
 
 ## Shows the player's attack state: `index` = which attack clip, `count` =
@@ -231,14 +287,18 @@ func _update_animation(delta: float) -> void:
 		rate = _speed / (sprint_weight * _sprint_ground_speed)
 	_tree.set(SPRINT_RATE_PARAM, clampf(rate, min_sprint_rate, max_sprint_rate))
 
-	# Dash: into the roll when a dash starts; back to locomotion when the
-	# player runs again, or once the roll has finished getting up.
+	# Dash: into the roll when a dash starts; back to locomotion once the roll
+	# clip has played to its end (standing, facing forward; the animation
+	# starts a frame or two after the dash, so it ends a little after it too),
+	# or earlier if the player is already running again.
 	var playback: AnimationNodeStateMachinePlayback = _tree.get(&"parameters/playback")
 	_tree.set(DASH_CONDITION, dashing and playback.get_current_node() != &"Dash")
 	var recovered := false
 	if not dashing:
 		_since_dash_end += delta
-		recovered = (_since_dash_end > RECOVER_GRACE and _speed > RECOVER_SPEED) or _since_dash_end >= _getup_time
+		var roll_done := (playback.get_current_node() != &"Dash"
+				or playback.get_current_play_position() >= get_dash_length() - ROLL_END_MARGIN)
+		recovered = roll_done or (_since_dash_end > RECOVER_GRACE and _speed > RECOVER_SPEED)
 	_tree.set(RECOVERED_CONDITION, recovered)
 
 	# Attack: into the attack state while attacking (set_attack picks the
@@ -246,7 +306,11 @@ func _update_animation(delta: float) -> void:
 	# when it ends. Not while dashing: a dash that cancels the attack goes to
 	# Dash instead.
 	_tree.set(ATTACK_CONDITION, attacking and playback.get_current_node() != &"Attack")
-	_tree.set(ATTACK_DONE_CONDITION, not attacking and not dashing)
+	_tree.set(ATTACK_DONE_CONDITION, not attacking and not dashing and not special_attacking)
+
+	# Special attack: in while it lasts, back to locomotion after.
+	_tree.set(SPECIAL_CONDITION, special_attacking and playback.get_current_node() != &"Special")
+	_tree.set(SPECIAL_DONE_CONDITION, not special_attacking)
 
 	# Idles: when one has played through, cross-fade to a different one.
 	if sprint_weight < 0.5 and playback.get_current_node() == &"Locomotion":

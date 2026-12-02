@@ -16,16 +16,18 @@ var _using_mouse := true
 
 ## Input for the current physics tick:
 ## {dir: camera-relative ground direction (length 0 or 1), dash: bool,
-## attack: bool, aim: ground direction to the mouse cursor when attacking with
-## the mouse, else zero}. Call once per physics tick (buttons use "just
-## pressed").
+## attack: bool (primary), special: bool (special attack), aim: ground
+## direction to the mouse cursor when attacking with the mouse, else zero}.
+## Call once per physics tick (buttons use "just pressed").
 func sample() -> Dictionary:
 	var attack := Input.is_action_just_pressed("attack_primary")
+	var special := Input.is_action_just_pressed("attack_special")
 	return {
 		"dir": _read_move_direction(),
 		"dash": Input.is_action_just_pressed("dash"),
 		"attack": attack,
-		"aim": _read_aim_direction() if attack else Vector3.ZERO,
+		"special": special,
+		"aim": _read_aim_direction() if attack or special else Vector3.ZERO,
 	}
 
 
