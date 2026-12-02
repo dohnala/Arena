@@ -7,7 +7,7 @@ class_name GameInfo
 ##   synced data change in a way older builds can't understand.
 ## Clients and servers whose versions differ refuse to play together (Network).
 
-const PROTOCOL_VERSION := 11
+const PROTOCOL_VERSION := 13
 
 
 static func get_game_name() -> String:

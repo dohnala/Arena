@@ -37,16 +37,17 @@ extends CharacterBody3D
 ## its animation (its length divided by this); meanwhile the player moves only
 ## with the attack's own steps. A dash cancels it.
 ##
-## Combo: the first attack is attack_slash_1. Pressing again during an attack
-## queues the next one, which starts as soon as the current hit is done:
-## attack_slash_2, then a finisher (attack_spin_low, attack_spin_high or
-## attack_slash_power, at random), then the combo starts over. Pressing twice
-## quickly (within double_press_window) plays attack_slash_combo instead, a
-## three-hit combo on its own.
+## Combo: the first attack is attack_slash_1. Pressing again near the end of
+## an attack (within combo_input_window of its hit being done) queues the next
+## one, which starts as soon as that hit is done: attack_slash_2, then a
+## finisher (see FINISHERS), then the combo starts over. Earlier presses are
+## ignored.
 @export var attack_speed: float = 1.8
-## A second press this soon after the combo's first attack starts (s) turns it
-## into the full three-hit attack_slash_combo.
-@export var double_press_window: float = 0.2
+## During an attack, a press only queues the next attack this close (s) to the
+## moment the current hit is done; earlier presses are ignored, so clicks made
+## while an attack (like the long three-hit combo) is still swinging don't
+## carry over.
+@export var combo_input_window: float = 0.35
 ## Playback speed of the special (jump) attack. It lasts as long as its
 ## animation at this speed; meanwhile the player leaps forward with it and
 ## can't steer, dash or attack.
@@ -132,11 +133,16 @@ var _special_yaw := PackedFloat32Array()
 const COMBO_OPENER := 1
 const COMBO_SECOND := 2
 const COMBO_FINISHER := 3
-const COMBO_FULL := 4
 const OPENER_CLIP := &"attack_slash_1"
 const SECOND_CLIP := &"attack_slash_2"
-const FINISHER_CLIPS: Array[StringName] = [&"attack_spin_low", &"attack_spin_high", &"attack_slash_power"]
-const FULL_COMBO_CLIP := &"attack_slash_combo"
+## Finisher clips and how likely each is (relative weights): the long
+## three-hit attack_slash_combo is the rare one.
+const FINISHERS := {
+	&"attack_spin_low": 3,
+	&"attack_spin_high": 3,
+	&"attack_slash_power": 3,
+	&"attack_slash_combo": 1,
+}
 
 
 func _ready() -> void:
@@ -198,11 +204,8 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 	elif attack_pressed:
 		if can_attack():
 			start_attack(_clean_direction(aim), COMBO_OPENER)
-		elif is_attacking and combo_step == COMBO_OPENER and not attack_queued \
-				and attack_elapsed <= double_press_window:
-			# Pressed twice quickly: the full three-hit combo instead.
-			start_attack(_clean_direction(aim), COMBO_FULL)
-		elif is_attacking and not (attack_queued and queued_special):
+		elif is_attacking and not (attack_queued and queued_special) \
+				and attack_elapsed >= _chain_time() - combo_input_window:
 			# Combo: the next attack starts when this one's hit is done.
 			attack_queued = true
 			queued_special = false
@@ -345,7 +348,7 @@ func process_attack(delta: float) -> void:
 	attack_elapsed = min(attack_elapsed + delta, get_attack_duration())
 	_follow_root_motion(_attack_paths[attack_index], _root_clip_time(before, attack_speed), _root_clip_time(attack_elapsed, attack_speed), attack_direction, delta)
 	_follow_root_rotation(_attack_yaws[attack_index], _root_clip_time(attack_elapsed, attack_speed))
-	if attack_queued and attack_elapsed * attack_speed >= _attack_strike_ends[attack_index]:
+	if attack_queued and attack_elapsed >= _chain_time():
 		# The hit is done: straight into the next attack.
 		if queued_special:
 			start_special(queued_aim)
@@ -356,6 +359,12 @@ func process_attack(delta: float) -> void:
 		combo_step = 0
 
 
+## When (s into the current attack) its hit is done and a queued attack
+## takes over.
+func _chain_time() -> float:
+	return _attack_strike_ends[attack_index] / attack_speed
+
+
 func _next_combo_step() -> int:
 	match combo_step:
 		COMBO_OPENER:
@@ -363,21 +372,27 @@ func _next_combo_step() -> int:
 		COMBO_SECOND:
 			return COMBO_FINISHER
 		_:
-			return COMBO_OPENER  # After a finisher or the full combo: start over.
+			return COMBO_OPENER  # After a finisher: start over.
 
 
 ## Index (in the model's attack clips) of the clip for combo step `step`.
-## The finisher is picked at random, seeded from the player and attack number
-## (not a random generator), so the server, the owner's prediction and replays
-## all pick the same one.
+## The finisher is picked at random by FINISHERS' weights, seeded from the
+## player and attack number (not a random generator), so the server, the
+## owner's prediction and replays all pick the same one.
 func _attack_clip_for(step: int) -> int:
 	match step:
 		COMBO_SECOND:
 			return _clip_index(SECOND_CLIP)
-		COMBO_FULL:
-			return _clip_index(FULL_COMBO_CLIP)
 		COMBO_FINISHER:
-			return _clip_index(FINISHER_CLIPS[posmod(hash([get_peer_id(), attack_count]), FINISHER_CLIPS.size())])
+			var total := 0
+			for clip: StringName in FINISHERS:
+				total += FINISHERS[clip]
+			var roll := posmod(hash([get_peer_id(), attack_count]), total)
+			for clip: StringName in FINISHERS:
+				roll -= FINISHERS[clip]
+				if roll < 0:
+					return _clip_index(clip)
+			return _clip_index(OPENER_CLIP)
 		_:
 			return _clip_index(OPENER_CLIP)
 
