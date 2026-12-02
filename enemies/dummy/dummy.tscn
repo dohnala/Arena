@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://enemies/dummy/dummy.gd" id="1_dummy"]
+[ext_resource type="PackedScene" path="res://ui/enemy_health_bar/enemy_health_bar.tscn" id="2_bar"]
 
 [node name="Dummy" type="CharacterBody3D" groups=["enemies"]]
 script = ExtResource("1_dummy")
@@ -10,3 +11,5 @@ script = ExtResource("1_dummy")
 [node name="Mesh" type="MeshInstance3D" parent="."]
 
 [node name="Front" type="MeshInstance3D" parent="."]
+
+[node name="HealthBar" parent="." instance=ExtResource("2_bar")]

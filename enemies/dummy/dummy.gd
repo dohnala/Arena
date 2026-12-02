@@ -2,7 +2,9 @@
 class_name Dummy
 extends CharacterBody3D
 ## Training dummy: a capsule that stands still and (unless small) blocks
-## movement, for trying out attacks. No behaviour, health or movement yet.
+## movement, for trying out attacks. Has health, shown by an EnemyHealthBar
+## above it, and refills to full regen_delay seconds after the last hit. No
+## behaviour or movement yet.
 ##
 ## Pick `size` to imitate small, medium (player-sized) or big enemies, or
 ## CUSTOM to set radius and height directly. The capsule stands on the floor
@@ -16,6 +18,18 @@ const SIZES := {
 	Size.MEDIUM: Vector2(0.5, 2.75),
 	Size.BIG: Vector2(1.1, 4.5),
 }
+## Health bar width (px on a 1080p screen) per size: bigger
+## enemies get longer bars.
+const BAR_WIDTHS := {
+	Size.SMALL: 60.0,
+	Size.MEDIUM: 85.0,
+	Size.BIG: 120.0,
+}
+## Health bar height above the top of the capsule (m).
+const BAR_GAP := 0.35
+
+signal health_changed(health: float, max_health: float)
+
 ## Collision radius as a fraction of the visible radius, per size; 0 turns
 ## collision off. Small enemies don't block at all, so the player can run
 ## through a pack (and reach them to attack) instead of getting stuck on it.
@@ -51,10 +65,41 @@ const COLLISION_SCALES := {
 	set(value):
 		color = value
 		_rebuild()
+@export var max_health := 100.0
+## Seconds after the last hit before the dummy refills to full health.
+@export var regen_delay := 3.0
+
+var health := 100.0
+var _regen_timer := 0.0
 
 
 func _ready() -> void:
 	_rebuild()
+	health = max_health
+	if not Engine.is_editor_hint():
+		$HealthBar.set_health(health, max_health, false)
+
+
+## Takes `amount` damage (never below 0).
+func take_damage(amount: float) -> void:
+	if amount <= 0.0:
+		return
+	_set_health(health - amount)
+	_regen_timer = regen_delay
+
+
+func _set_health(value: float) -> void:
+	health = clampf(value, 0.0, max_health)
+	$HealthBar.set_health(health, max_health)
+	health_changed.emit(health, max_health)
+
+
+func _process(delta: float) -> void:
+	if Engine.is_editor_hint() or _regen_timer <= 0.0:
+		return
+	_regen_timer -= delta
+	if _regen_timer <= 0.0:
+		_set_health(max_health)
 
 
 ## Capsule radius (m) for the current size.
@@ -113,6 +158,9 @@ func _rebuild() -> void:
 	band.material = band_material
 	$Front.mesh = band
 	$Front.position = Vector3(0, dimensions.y * 0.82, -dimensions.x * 0.8)
+	$HealthBar.position = Vector3(0, dimensions.y + BAR_GAP, 0)
+	if not Engine.is_editor_hint():
+		$HealthBar.bar_width = BAR_WIDTHS.get(size, clampf(dimensions.x * 110.0, 50.0, 140.0))
 
 
 func _validate_property(property: Dictionary) -> void:

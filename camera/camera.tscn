@@ -9,7 +9,7 @@ size = Vector2(2, 2)
 
 [node name="CameraRig" type="Node3D" unique_id=220988624]
 script = ExtResource("1_follow")
-follow_speed = 8.0
+follow_speed = 9.0
 
 [node name="CameraPivot" type="Marker3D" parent="." unique_id=220119108]
 transform = Transform3D(0.49999994, 0, 0.8660254, 0, 1, 0, -0.8660254, 0, 0.49999994, 0, 0, 0)
