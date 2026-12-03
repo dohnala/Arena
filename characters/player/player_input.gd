@@ -3,6 +3,9 @@ extends Node
 ## Reads what the local player presses. Only used on the owner's machine (and
 ## offline); PlayerNetworking sends the result to the server.
 
+## The local player switched between mouse / keyboard and a gamepad.
+signal using_mouse_changed(using_mouse: bool)
+
 
 ## Player's origin is the capsule centre; the feet (and the floor) are this
 ## far below it.
@@ -49,6 +52,11 @@ func sample() -> Dictionary:
 	}
 
 
+## True when the mouse or keyboard was used last, false after a gamepad.
+func is_using_mouse() -> bool:
+	return _using_mouse
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton or event is InputEventMouseMotion or event is InputEventKey:
 		_set_using_mouse(true)
@@ -63,6 +71,7 @@ func _set_using_mouse(value: bool) -> void:
 		return
 	_using_mouse = value
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if value else Input.MOUSE_MODE_HIDDEN
+	using_mouse_changed.emit(value)
 
 
 func _exit_tree() -> void:
@@ -96,6 +105,9 @@ func _read_aim(move_direction: Vector3, leap: bool) -> Vector3:
 				return player.facing_direction * MIN_LEAP if leap else Vector3.ZERO
 	else:
 		var axis: Vector3 = move_direction if move_direction != Vector3.ZERO else player.facing_direction
+		# The last target may have died (and been freed) since.
+		if not is_instance_valid(_target):
+			_target = null
 		_target = AttackTargeting.pick_in_cone(get_tree(), player.global_position, axis, assist_range, assist_half_angle, _target)
 		if _target == null:
 			return Vector3.ZERO
