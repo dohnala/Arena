@@ -1,5 +1,6 @@
 extends Node
-## Root of the game scene: camera target, stats overlay and display settings.
+## Root of the game scene: camera target, stats overlay, the player health
+## HUD and display settings.
 ## Esc (quit_game) is handled globally by the App autoload.
 ##
 ## The arena stays hidden behind a LoadingCover until this machine's player
@@ -13,8 +14,10 @@ extends Node
 @export var max_3d_render_height: int = 1080
 
 const LoadingCoverScript := preload("res://ui/loading_cover.gd")
+const PlayerHealthHudScript := preload("res://ui/player_hud/player_health_hud.gd")
 
 var _cover: LoadingCoverScript
+var _health_hud: PlayerHealthHudScript
 
 
 func _ready() -> void:
@@ -24,6 +27,8 @@ func _ready() -> void:
 	get_window().size_changed.connect(_update_3d_scale)
 	_update_3d_scale()
 	add_child(StatsOverlay.new())
+	_health_hud = PlayerHealthHudScript.new()
+	add_child(_health_hud)
 	_cover = LoadingCoverScript.new()
 	add_child(_cover)
 	# Offline (main.tscn run alone) the player spawns before this runs.
@@ -37,6 +42,8 @@ func _on_player_added(player: Player, is_local: bool) -> void:
 		return
 	$Camera.target = player
 	$Camera.snap_to_target()
+	if _health_hud:
+		_health_hud.set_player(player)
 	if _cover:
 		var cover := _cover
 		_cover = null
