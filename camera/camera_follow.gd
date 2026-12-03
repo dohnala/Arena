@@ -30,6 +30,17 @@ func _ready() -> void:
 	_zone = dead_zone
 
 
+## Jumps straight to the target, without following there (e.g. when the
+## player first spawns).
+func snap_to_target() -> void:
+	if target == null:
+		return
+	var target_position := target.global_position
+	target_position.y = 0.0
+	global_position = target_position
+	_zone = dead_zone
+
+
 func _process(delta: float) -> void:
 	if target == null:
 		return

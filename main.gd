@@ -1,12 +1,20 @@
 extends Node
 ## Root of the game scene: camera target, stats overlay and display settings.
 ## Esc (quit_game) is handled globally by the App autoload.
+##
+## The arena stays hidden behind a LoadingCover until this machine's player
+## has spawned (it arrives from the server a moment after the scene loads);
+## then the camera jumps straight to the player and the cover fades away.
 
 ## 3D is rendered at most this many pixels tall, then scaled up to the window.
 ## Keeps high-resolution screens (e.g. a Retina MacBook running fullscreen at
 ## 2-3x the pixels of Full HD) from overloading the GPU. 2D/UI stays sharp.
 ## 0 = always render 3D at the full window resolution.
 @export var max_3d_render_height: int = 1080
+
+const LoadingCoverScript := preload("res://ui/loading_cover.gd")
+
+var _cover: LoadingCoverScript
 
 
 func _ready() -> void:
@@ -16,11 +24,26 @@ func _ready() -> void:
 	get_window().size_changed.connect(_update_3d_scale)
 	_update_3d_scale()
 	add_child(StatsOverlay.new())
+	_cover = LoadingCoverScript.new()
+	add_child(_cover)
+	# Offline (main.tscn run alone) the player spawns before this runs.
+	for player in $Players.get_children():
+		if player is Player and player.is_local():
+			_on_player_added(player, true)
 
 
 func _on_player_added(player: Player, is_local: bool) -> void:
-	if is_local:
-		$Camera.target = player
+	if not is_local:
+		return
+	$Camera.target = player
+	$Camera.snap_to_target()
+	if _cover:
+		var cover := _cover
+		_cover = null
+		# A couple of frames for the player's model and animation to settle.
+		await get_tree().process_frame
+		await get_tree().process_frame
+		cover.fade_out()
 
 
 func _update_3d_scale() -> void:
