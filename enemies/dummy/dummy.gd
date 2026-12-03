@@ -65,11 +65,28 @@ const COLLISION_SCALES := {
 	set(value):
 		color = value
 		_rebuild()
-@export var max_health := 100.0
+@export_group("Health")
+## Health the dummy spawns with and refills to. Lowering it below the current
+## health lowers the health too.
+@export_range(1.0, 1000.0, 1.0, "or_greater") var max_health := 100.0:
+	set(value):
+		max_health = maxf(value, 1.0)
+		# Re-clamps the health and updates the bar to the new ratio.
+		health = health
 ## Seconds after the last hit before the dummy refills to full health.
-@export var regen_delay := 3.0
+@export_range(0.0, 30.0, 0.1, "suffix:s") var regen_delay := 3.0
+@export_group("")
 
-var health := 100.0
+## Current health, 0..max_health. Set to max_health when the dummy spawns.
+## Setting it updates the health bar and emits health_changed.
+var health := 100.0:
+	set(value):
+		var previous := health
+		health = clampf(value, 0.0, max_health)
+		if is_node_ready() and not Engine.is_editor_hint():
+			$HealthBar.set_health(health, max_health)
+			if health != previous:
+				health_changed.emit(health, max_health)
 var _regen_timer := 0.0
 
 
@@ -84,14 +101,8 @@ func _ready() -> void:
 func take_damage(amount: float) -> void:
 	if amount <= 0.0:
 		return
-	_set_health(health - amount)
+	health -= amount
 	_regen_timer = regen_delay
-
-
-func _set_health(value: float) -> void:
-	health = clampf(value, 0.0, max_health)
-	$HealthBar.set_health(health, max_health)
-	health_changed.emit(health, max_health)
 
 
 func _process(delta: float) -> void:
@@ -99,7 +110,7 @@ func _process(delta: float) -> void:
 		return
 	_regen_timer -= delta
 	if _regen_timer <= 0.0:
-		_set_health(max_health)
+		health = max_health
 
 
 ## Capsule radius (m) for the current size.
