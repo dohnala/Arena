@@ -3,8 +3,7 @@ class_name Dummy
 extends CharacterBody3D
 ## Training dummy: a capsule that stands still and (unless small) blocks
 ## movement, for trying out attacks. Has health, shown by an EnemyHealthBar
-## above it, and refills to full regen_delay seconds after the last hit. No
-## behaviour or movement yet.
+## above it. No behaviour or movement yet.
 ##
 ## Pick `size` to imitate small, medium (player-sized) or big enemies, or
 ## CUSTOM to set radius and height directly. The capsule stands on the floor
@@ -73,12 +72,11 @@ const COLLISION_SCALES := {
 		max_health = maxf(value, 1.0)
 		# Re-clamps the health and updates the bar to the new ratio.
 		health = health
-## Seconds after the last hit before the dummy refills to full health.
-@export_range(0.0, 30.0, 0.1, "suffix:s") var regen_delay := 3.0
 @export_group("")
 
 ## Current health, 0..max_health. Set to max_health when the dummy spawns.
-## Setting it updates the health bar and emits health_changed.
+## Setting it updates the health bar and emits health_changed. Damage happens
+## on the server, which sends every change to the clients.
 var health := 100.0:
 	set(value):
 		var previous := health
@@ -87,7 +85,7 @@ var health := 100.0:
 			$HealthBar.set_health(health, max_health)
 			if health != previous:
 				health_changed.emit(health, max_health)
-var _regen_timer := 0.0
+				_send_health()
 
 
 func _ready() -> void:
@@ -102,15 +100,21 @@ func take_damage(amount: float) -> void:
 	if amount <= 0.0:
 		return
 	health -= amount
-	_regen_timer = regen_delay
 
 
-func _process(delta: float) -> void:
-	if Engine.is_editor_hint() or _regen_timer <= 0.0:
+## Server: shows the new health on the clients of the players in the arena
+## (a client has a Player only once its arena is loaded).
+func _send_health() -> void:
+	if not Network.is_online() or not multiplayer.is_server():
 		return
-	_regen_timer -= delta
-	if _regen_timer <= 0.0:
-		health = max_health
+	for player: Player in get_tree().get_nodes_in_group(Player.GROUP):
+		if player.get_peer_id() != multiplayer.get_unique_id():
+			_rpc_set_health.rpc_id(player.get_peer_id(), health)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_set_health(value: float) -> void:
+	health = value
 
 
 ## Capsule radius (m) for the current size.

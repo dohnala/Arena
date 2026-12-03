@@ -1,7 +1,8 @@
 extends Node3D
 ## Test scene for EnemyHealthBar: three dummies (small, medium, big) take
 ## random hits on their own, sometimes in fast bursts like a combo. Space
-## hits all of them for 25. Dummies refill a few seconds after the last hit.
+## hits all of them for 25. A dummy at 0 health is refilled after a moment,
+## so the test keeps going (dummies don't refill on their own).
 ## The game's follow camera chases a target that walks back and forth on
 ## physics ticks (like the player), to check that the bars stay locked to
 ## the dummies without jiggling.
@@ -20,6 +21,9 @@ func _process(delta: float) -> void:
 	if _timer > 0.0:
 		return
 	var dummies := get_tree().get_nodes_in_group("enemies")
+	for empty: Dummy in dummies:
+		if empty.health <= 0.0:
+			empty.health = empty.max_health
 	var dummy: Dummy = dummies.pick_random()
 	if randf() < 0.3:
 		# A quick three-hit burst lands inside one trail delay.

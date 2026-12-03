@@ -9,6 +9,9 @@ extends CharacterBody3D
 ## prediction and replays after a server correction all run the same code.
 ## Offline, this game is the server and owns player "1".
 
+## Every Player is in this group.
+const GROUP := &"players"
+
 @export var speed = 10
 ## How fast the player speeds up towards `speed`, in m/s². 70 reaches full
 ## speed in about 0.15 s: still snappy, but the legs have time to get going.
@@ -59,6 +62,18 @@ extends CharacterBody3D
 ## can't steer or attack, nor dash until it has landed (a dash then cancels
 ## the rest).
 @export var special_attack_speed: float = 1.5
+
+@export_group("Damage")
+## Each hit deals a whole number of damage from base_damage_min to
+## base_damage_max (both included), before modifiers.
+@export_range(0, 1000, 1, "or_greater") var base_damage_min: int = 2
+@export_range(0, 1000, 1, "or_greater") var base_damage_max: int = 3
+## How far primary attacks reach (m), from the player's centre to the edge of
+## an enemy's body. Which way each attack sweeps comes from AttackHits.
+@export_range(0.5, 10.0, 0.05, "or_greater", "suffix:m") var primary_attack_distance: float = 2.3
+## Radius (m) of the special attack's landing hit, around the player's centre
+## to the edge of an enemy's body.
+@export_range(0.5, 10.0, 0.05, "or_greater", "suffix:m") var special_attack_distance: float = 3.0
 
 ## Turns towards the movement direction; holds the model. A getter rather than
 ## @onready because PlayerNetworking (a child) uses it before our _ready.
@@ -143,6 +158,11 @@ var _special_path := PackedVector2Array()
 var _special_yaw := PackedFloat32Array()
 var _special_strike_end := 1.0
 
+## Server: enemies each hit of the current attack has already damaged, one
+## Dictionary (enemy → true) per hit (see AttackHits). Damage is dealt only
+## by the server, so this isn't part of the simulation state.
+var _hit_enemies: Array[Dictionary] = []
+
 ## Combo steps (combo_step) and the clips they play.
 const COMBO_OPENER := 1
 const COMBO_SECOND := 2
@@ -160,6 +180,7 @@ const FINISHERS := {
 
 
 func _ready() -> void:
+	add_to_group(GROUP)
 	_apply_color()
 	var model: PlayerModel = $Pivot/PlayerModel
 	model.run_speed = speed
@@ -362,6 +383,7 @@ func start_attack(aim: Vector3, step: int) -> void:
 	attack_queued = false
 	attack_direction = aim if aim != Vector3.ZERO else facing_direction
 	attack_reach = _reach_along(attack_direction)
+	_hit_enemies.clear()
 	facing_direction = attack_direction
 	velocity = Vector3.ZERO
 	pivot.basis = Basis.looking_at(attack_direction)
@@ -375,6 +397,7 @@ func process_attack(delta: float) -> void:
 	attack_elapsed = min(attack_elapsed + delta, get_attack_duration())
 	_follow_root_motion(_attack_paths[attack_index], _root_clip_time(before, attack_speed), _root_clip_time(attack_elapsed, attack_speed), attack_direction, delta, attack_reach)
 	_follow_root_rotation(_attack_yaws[attack_index], _root_clip_time(attack_elapsed, attack_speed))
+	_apply_attack_hits(_root_clip_time(before, attack_speed), _root_clip_time(attack_elapsed, attack_speed))
 	if attack_queued and attack_elapsed >= _chain_time():
 		# The hit is done: straight into the next attack.
 		if queued_special:
@@ -474,6 +497,7 @@ func start_special(aim: Vector3) -> void:
 	special_elapsed = 0.0
 	attack_direction = aim.normalized() if aim != Vector3.ZERO else facing_direction
 	attack_reach = aim.length() if aim != Vector3.ZERO else -1.0
+	_hit_enemies.clear()
 	facing_direction = attack_direction
 	velocity = Vector3.ZERO
 	pivot.basis = Basis.looking_at(attack_direction)
@@ -485,6 +509,9 @@ func process_special(delta: float) -> void:
 	special_elapsed = min(special_elapsed + delta, get_special_duration())
 	_follow_root_motion(_special_path, _root_clip_time(before, special_attack_speed), _root_clip_time(special_elapsed, special_attack_speed), attack_direction, delta, attack_reach)
 	_follow_root_rotation(_special_yaw, _root_clip_time(special_elapsed, special_attack_speed))
+	var hit_time := AttackHits.SPECIAL_HIT_TIME
+	if _root_clip_time(before, special_attack_speed) < hit_time and _root_clip_time(special_elapsed, special_attack_speed) >= hit_time:
+		_apply_special_hit()
 	if special_elapsed >= get_special_duration():
 		is_special_attacking = false
 		velocity = Vector3.ZERO
@@ -544,5 +571,56 @@ static func _path_offset(path: PackedVector2Array, time: float) -> Vector2:
 func _show_attack() -> void:
 	if is_node_ready():
 		($Pivot/PlayerModel as PlayerModel).set_attack(is_attacking, attack_index, attack_count)
+
+#endregion
+
+
+#region Damage
+
+## Damage for one hit: a whole number from base_damage_min to base_damage_max.
+## Modifiers (flat or percentage) will apply here.
+func roll_damage() -> int:
+	return randi_range(mini(base_damage_min, base_damage_max), maxi(base_damage_min, base_damage_max))
+
+
+## How far primary attacks reach (m); modifiers will apply here.
+func get_primary_attack_distance() -> float:
+	return primary_attack_distance
+
+
+## Radius of the special attack's landing hit (m); modifiers will apply here.
+func get_special_attack_distance() -> float:
+	return special_attack_distance
+
+
+## Damages the enemies the current attack's hits (AttackHits) catch between
+## clip times `from` and `to` (this tick). Server only: clients see the result
+## through the enemies' health.
+func _apply_attack_hits(from: float, to: float) -> void:
+	if not multiplayer.is_server():
+		return
+	var hits := AttackHits.hits_for(StringName(_attack_clips[attack_index]))
+	_hit_enemies.resize(hits.size())
+	for i in hits.size():
+		var hit: Array = hits[i]
+		if to < hit[0] or from > hit[1]:
+			continue  # Window not open during this tick.
+		for enemy in AttackHits.enemies_in_sector(get_tree(), global_position, attack_direction, get_primary_attack_distance(), hit[2], hit[3]):
+			if not _hit_enemies[i].has(enemy):
+				_hit_enemies[i][enemy] = true
+				_damage(enemy)
+
+
+## The special attack lands: damages every enemy around the player.
+func _apply_special_hit() -> void:
+	if not multiplayer.is_server():
+		return
+	for enemy in AttackHits.enemies_in_sector(get_tree(), global_position, attack_direction, get_special_attack_distance(), 0.0, 360.0):
+		_damage(enemy)
+
+
+func _damage(enemy: Node3D) -> void:
+	if enemy.has_method(&"take_damage"):
+		enemy.take_damage(roll_damage())
 
 #endregion
