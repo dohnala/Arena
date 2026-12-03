@@ -27,6 +27,27 @@ const GROUP := &"players"
 		if is_node_ready():
 			_apply_color()
 
+## Health went up or down (on every machine: the server's value is synced).
+signal health_changed(health: float, max_health: float)
+
+@export_group("Health")
+## Health the player spawns with. Lowering it below the current health lowers
+## the health too.
+@export_range(1.0, 1000.0, 1.0, "or_greater") var max_health := 50.0:
+	set(value):
+		max_health = maxf(value, 1.0)
+		health = health  # Re-clamp.
+@export_group("")
+
+## Current health, 0..max_health. The server sets it to max_health when the
+## player spawns and owns it; ServerSync copies it to the clients.
+var health := 50.0:
+	set(value):
+		var previous := health
+		health = clampf(value, 0.0, max_health)
+		if health != previous:
+			health_changed.emit(health, max_health)
+
 @export_group("Dash")
 ## How long the dash lasts, in seconds: the whole roll animation is sped up or
 ## slowed down to fit. Shorter = snappier. The distance comes from the roll
@@ -181,6 +202,8 @@ const FINISHERS := {
 
 func _ready() -> void:
 	add_to_group(GROUP)
+	if multiplayer.is_server():
+		health = max_health
 	_apply_color()
 	var model: PlayerModel = $Pivot/PlayerModel
 	model.run_speed = speed
