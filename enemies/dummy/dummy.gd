@@ -3,7 +3,8 @@ class_name Dummy
 extends CharacterBody3D
 ## Training dummy: a capsule that stands still and (unless small) blocks
 ## movement, for trying out attacks. Has health, shown by an EnemyHealthBar
-## above it. No behaviour or movement yet.
+## above it. Dies (is removed) when its health reaches 0. No behaviour or
+## movement yet.
 ##
 ## Pick `size` to imitate small, medium (player-sized) or big enemies, or
 ## CUSTOM to set radius and height directly. The capsule stands on the floor
@@ -28,6 +29,8 @@ const BAR_WIDTHS := {
 const BAR_GAP := 0.35
 
 signal health_changed(health: float, max_health: float)
+## Health reached 0; the dummy is removed at the end of the frame.
+signal died
 
 ## Collision radius as a fraction of the visible radius, per size; 0 turns
 ## collision off. Small enemies don't block at all, so the player can run
@@ -75,8 +78,9 @@ const COLLISION_SCALES := {
 @export_group("")
 
 ## Current health, 0..max_health. Set to max_health when the dummy spawns.
-## Setting it updates the health bar and emits health_changed. Damage happens
-## on the server, which sends every change to the clients.
+## Setting it updates the health bar and emits health_changed; at 0 the dummy
+## dies. Damage happens on the server, which sends every change to the
+## clients, so they remove the dummy too.
 var health := 100.0:
 	set(value):
 		var previous := health
@@ -86,6 +90,12 @@ var health := 100.0:
 			if health != previous:
 				health_changed.emit(health, max_health)
 				_send_health()
+			if health <= 0.0:
+				_die()
+
+## True once the dummy has died (it may still be in the tree until the end of
+## the frame).
+var is_dead := false
 
 
 func _ready() -> void:
@@ -97,9 +107,20 @@ func _ready() -> void:
 
 ## Takes `amount` damage (never below 0).
 func take_damage(amount: float) -> void:
-	if amount <= 0.0:
+	if amount <= 0.0 or is_dead:
 		return
 	health -= amount
+
+
+## Leaves the "enemies" group at once, so attacks and targeting ignore it
+## for the rest of the frame, and is removed. No death effect yet.
+func _die() -> void:
+	if is_dead:
+		return
+	is_dead = true
+	remove_from_group(AttackTargeting.ENEMY_GROUP)
+	died.emit()
+	queue_free()
 
 
 ## Server: shows the new health on the clients of the players in the arena
