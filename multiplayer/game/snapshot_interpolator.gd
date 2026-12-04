@@ -22,8 +22,9 @@ var attacking := false
 var attack_index := 0
 var attack_count := 0
 var special_attacking := false
+var charging := false
 
-var _snapshots: Array[Dictionary] = []  # {tick, position, yaw, dashing, attacking, attack_index, attack_count, special_attacking}, oldest first
+var _snapshots: Array[Dictionary] = []  # {tick, position, yaw, dashing, attacking, attack_index, attack_count, special_attacking, charging}, oldest first
 var _render_tick := -1.0
 
 const MAX_SNAPSHOTS := 60
@@ -34,10 +35,10 @@ const CATCH_UP_RATE := 0.02
 const MAX_CATCH_UP := 0.2
 
 
-func push(tick: int, snapshot_position: Vector3, snapshot_yaw: float, snapshot_dashing: bool = false, snapshot_attacking: bool = false, snapshot_attack_index: int = 0, snapshot_attack_count: int = 0, snapshot_special_attacking: bool = false) -> void:
+func push(tick: int, snapshot_position: Vector3, snapshot_yaw: float, snapshot_dashing: bool = false, snapshot_attacking: bool = false, snapshot_attack_index: int = 0, snapshot_attack_count: int = 0, snapshot_special_attacking: bool = false, snapshot_charging: bool = false) -> void:
 	if not _snapshots.is_empty() and tick <= _snapshots.back().tick:
 		return  # Old or duplicate.
-	_snapshots.append({"tick": tick, "position": snapshot_position, "yaw": snapshot_yaw, "dashing": snapshot_dashing, "attacking": snapshot_attacking, "attack_index": snapshot_attack_index, "attack_count": snapshot_attack_count, "special_attacking": snapshot_special_attacking})
+	_snapshots.append({"tick": tick, "position": snapshot_position, "yaw": snapshot_yaw, "dashing": snapshot_dashing, "attacking": snapshot_attacking, "attack_index": snapshot_attack_index, "attack_count": snapshot_attack_count, "special_attacking": snapshot_special_attacking, "charging": snapshot_charging})
 	if _snapshots.size() > MAX_SNAPSHOTS:
 		_snapshots.pop_front()
 
@@ -71,6 +72,7 @@ func sample(delta: float) -> bool:
 	attack_index = from.attack_index
 	attack_count = from.attack_count
 	special_attacking = from.special_attacking
+	charging = from.charging
 	if _snapshots.size() == 1 or _render_tick <= from.tick:
 		# Nothing newer to move towards: hold the latest known state.
 		position = from.position

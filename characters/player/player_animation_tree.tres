@@ -219,13 +219,38 @@ xfade_time = 0.25
 advance_mode = 2
 advance_condition = &"special_done"
 
+[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_charge"]
+animation = &"sword/attack_charge"
+
+[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_chargein"]
+xfade_time = 0.06
+advance_mode = 2
+advance_condition = &"charge"
+
+[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_chargeinatk"]
+xfade_time = 0.06
+advance_mode = 2
+advance_condition = &"charge"
+
+[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_chargeindash"]
+xfade_time = 0.08
+advance_mode = 2
+advance_condition = &"charge"
+
+[sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_chargeout"]
+xfade_time = 0.2
+advance_mode = 2
+advance_condition = &"charge_done"
+
 [resource]
 states/Attack/node = SubResource("AnimationNodeBlendTree_mmdep")
 states/Attack/position = Vector2(640, 180)
+states/Charge/node = SubResource("AnimationNodeAnimation_charge")
+states/Charge/position = Vector2(880, 100)
 states/Dash/node = SubResource("AnimationNodeBlendTree_48sgs")
 states/Dash/position = Vector2(400, 260)
 states/Locomotion/node = SubResource("AnimationNodeBlendSpace1D_8s541")
 states/Locomotion/position = Vector2(400, 100)
 states/Special/node = SubResource("AnimationNodeBlendTree_gqfls")
 states/Special/position = Vector2(640, 20)
-transitions = ["Start", "Locomotion", SubResource("AnimationNodeStateMachineTransition_2nkqx"), "Locomotion", "Dash", SubResource("AnimationNodeStateMachineTransition_els8d"), "Dash", "Locomotion", SubResource("AnimationNodeStateMachineTransition_stmj3"), "Locomotion", "Attack", SubResource("AnimationNodeStateMachineTransition_57f3p"), "Dash", "Attack", SubResource("AnimationNodeStateMachineTransition_e7l70"), "Attack", "Locomotion", SubResource("AnimationNodeStateMachineTransition_d2378"), "Attack", "Dash", SubResource("AnimationNodeStateMachineTransition_dmk18"), "Locomotion", "Special", SubResource("AnimationNodeStateMachineTransition_5lrhl"), "Attack", "Special", SubResource("AnimationNodeStateMachineTransition_65suf"), "Dash", "Special", SubResource("AnimationNodeStateMachineTransition_75llh"), "Special", "Locomotion", SubResource("AnimationNodeStateMachineTransition_edbyt"), "Special", "Dash", SubResource("AnimationNodeStateMachineTransition_spdash")]
+transitions = ["Start", "Locomotion", SubResource("AnimationNodeStateMachineTransition_2nkqx"), "Locomotion", "Dash", SubResource("AnimationNodeStateMachineTransition_els8d"), "Dash", "Locomotion", SubResource("AnimationNodeStateMachineTransition_stmj3"), "Locomotion", "Attack", SubResource("AnimationNodeStateMachineTransition_57f3p"), "Dash", "Attack", SubResource("AnimationNodeStateMachineTransition_e7l70"), "Attack", "Locomotion", SubResource("AnimationNodeStateMachineTransition_d2378"), "Attack", "Dash", SubResource("AnimationNodeStateMachineTransition_dmk18"), "Locomotion", "Special", SubResource("AnimationNodeStateMachineTransition_5lrhl"), "Attack", "Special", SubResource("AnimationNodeStateMachineTransition_65suf"), "Dash", "Special", SubResource("AnimationNodeStateMachineTransition_75llh"), "Special", "Locomotion", SubResource("AnimationNodeStateMachineTransition_edbyt"), "Special", "Dash", SubResource("AnimationNodeStateMachineTransition_spdash"), "Locomotion", "Charge", SubResource("AnimationNodeStateMachineTransition_chargein"), "Attack", "Charge", SubResource("AnimationNodeStateMachineTransition_chargeinatk"), "Dash", "Charge", SubResource("AnimationNodeStateMachineTransition_chargeindash"), "Charge", "Locomotion", SubResource("AnimationNodeStateMachineTransition_chargeout")]

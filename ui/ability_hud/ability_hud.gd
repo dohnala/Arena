@@ -23,6 +23,8 @@ const ICON_SHADER := preload("res://ui/ability_hud/ability_icon.gdshader")
 ## the ability has none). `zoom` / `offset`: how the icon painting is fitted
 ## into the diamond (see ability_icon.gdshader).
 const ABILITIES := [
+	{"action": "attack_charge", "icon": preload("res://assets/ui/hud/warrior_attack_charge.png"),
+		"cooldown_left": "charge_cooldown_left", "cooldown": "charge_cooldown", "zoom": 1.6, "offset": Vector2.ZERO},
 	{"action": "attack_primary", "icon": preload("res://assets/ui/hud/warrior_attack_primary.png"),
 		"cooldown_left": "", "cooldown": "", "zoom": 1.6, "offset": Vector2.ZERO},
 	{"action": "attack_special", "icon": preload("res://assets/ui/hud/warrior_attack_special.png"),
@@ -31,9 +33,10 @@ const ABILITIES := [
 		"cooldown_left": "dash_cooldown_left", "cooldown": "dash_cooldown", "zoom": 1.6, "offset": Vector2.ZERO},
 ]
 
-## Slot centres along the slab (over its three drapes), and how high the
-## diamonds sit: their centre this far below the slab's top edge.
-const SLOT_X := [330.0, 615.0, 900.0]
+## Slot centres along the slab, and how high the diamonds sit: their centre
+## this far below the slab's top edge. (The slab's three drapes were painted
+## for three slots at 330, 615 and 900; four are spread evenly for now.)
+const SLOT_X := [190.0, 477.0, 763.0, 1050.0]
 const SLOT_Y := 20.0
 ## The button plaque's centre, below the diamond's centre.
 const PLAQUE_Y := 132.0

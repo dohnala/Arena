@@ -34,6 +34,9 @@ extends SceneTree
 ## up). This happens first, so root motion, root yaw and strike_end all
 ## describe the shortened clip.
 ##
+## Also adds "attack_charge", an animation authored in code (see _bake_charge()
+## and ChargePose in charge_pose.gd).
+##
 ## Run again after changing the mapping below or the import settings:
 ##   Godot --headless --path . --script res://characters/animations/tools/build_sword_library.gd
 
@@ -42,6 +45,12 @@ const ROLLS := "res://characters/animations/mixamo/rolls/"
 const OUTPUT := "res://characters/animations/sword_and_shield.res"
 const HIPS_TRACK := "%GeneralSkeleton:Hips"
 const ROOT_MOTION_FPS := 30.0
+## The charge attack's clip (see _bake_charge() and ChargePose), sampled at
+## this many frames per second.
+const CHARGE_CLIP := &"attack_charge"
+const CHARGE_FPS := 30.0
+## The game's warrior (skeleton and sword), to pose the charge on.
+const MODEL_SCENE := "res://characters/player/player_model.tscn"
 ## The idle the attacks return to: its hips' heading is the stance root
 ## rotation measures turns against (see _extract_root_rotation).
 const IDLE_SOURCE := PACK + "sword and shield idle.fbx"
@@ -149,6 +158,10 @@ const CLIPS := {
 }
 
 
+## The library built in _initialize, waiting for the charge pose.
+var _library: AnimationLibrary = null
+
+
 func _initialize() -> void:
 	var library := AnimationLibrary.new()
 	var stance_yaw := _idle_stance_yaw()
@@ -182,9 +195,83 @@ func _initialize() -> void:
 		if strike_end >= 0.0:
 			animation.set_meta(&"strike_end", strike_end)
 		library.add_animation(StringName(clip_name), animation)
+	_library = library
+
+
+## The charge pose is baked on the first physics frame: posing the skeleton
+## during _initialize reads stale bone transforms (the arms came out wrong).
+func _physics_process(_delta: float) -> bool:
+	if _library == null:
+		return true
+	var library := _library
+	_library = null
+	library.add_animation(CHARGE_CLIP, _bake_charge(library))
 	var err := ResourceSaver.save(library, OUTPUT)
 	print("Saved %d clips to %s (%s)" % [library.get_animation_list().size(), OUTPUT, error_string(err)])
 	quit(0 if err == OK else 1)
+	return true
+
+
+## The charge attack's animation, authored by ChargePose on the warrior's
+## skeleton (no Mixamo clip has it): every bone the base clip animates is
+## keyed as posed, CHARGE_FPS times a second over ChargePose.LENGTH. It doesn't
+## loop: a longer charge holds the last pose. The AnimationTree's cross-fades
+## move into and out of it.
+func _bake_charge(library: AnimationLibrary) -> Animation:
+	var model: Node3D = load(MODEL_SCENE).instantiate()
+	root.add_child(model)
+	var body := model.get_node(^"Body")
+	var player := AnimationPlayer.new()
+	body.add_child(player)
+	player.root_node = ^".."
+	player.add_animation_library(&"sword", library)
+	player.play(&"sword/" + ChargePose.BASE_CLIP)
+	player.seek(ChargePose.BASE_TIME, true)
+	player.active = false
+	var skeleton: Skeleton3D = body.find_child("GeneralSkeleton", true, false)
+	skeleton.force_update_all_bone_transforms()
+	var base := library.get_animation(ChargePose.BASE_CLIP)
+	var charge := Animation.new()
+	charge.resource_name = CHARGE_CLIP
+	charge.length = ChargePose.LENGTH
+	charge.loop_mode = Animation.LOOP_NONE
+	# The base frame's pose, restored before posing each sample.
+	var rest_pose := {}  # bone -> [position, rotation, scale]
+	for bone in skeleton.get_bone_count():
+		rest_pose[bone] = [skeleton.get_bone_pose_position(bone), skeleton.get_bone_pose_rotation(bone), skeleton.get_bone_pose_scale(bone)]
+	var tracks := []  # [track, type, bone]
+	for source_track in base.get_track_count():
+		var type := base.track_get_type(source_track)
+		var path := base.track_get_path(source_track)
+		var bone := skeleton.find_bone(path.get_concatenated_subnames())
+		if bone < 0 or type not in [Animation.TYPE_POSITION_3D, Animation.TYPE_ROTATION_3D, Animation.TYPE_SCALE_3D]:
+			continue
+		var track := charge.add_track(type)
+		charge.track_set_path(track, path)
+		tracks.append([track, type, bone])
+	var frames := ceili(ChargePose.LENGTH * CHARGE_FPS)
+	for frame in frames + 1:
+		var time := minf(frame / CHARGE_FPS, ChargePose.LENGTH)
+		for bone: int in rest_pose:
+			skeleton.set_bone_pose_position(bone, rest_pose[bone][0])
+			skeleton.set_bone_pose_rotation(bone, rest_pose[bone][1])
+			skeleton.set_bone_pose_scale(bone, rest_pose[bone][2])
+		skeleton.force_update_all_bone_transforms()
+		ChargePose.apply(skeleton, time)
+		for entry: Array in tracks:
+			var bone: int = entry[2]
+			var value: Variant
+			match entry[1]:
+				# Clip positions are stored divided by the skeleton's motion
+				# scale (retargeted clips are normalised; playback scales them
+				# back).
+				Animation.TYPE_POSITION_3D: value = skeleton.get_bone_pose_position(bone) / skeleton.motion_scale
+				Animation.TYPE_ROTATION_3D: value = skeleton.get_bone_pose_rotation(bone)
+				_: value = skeleton.get_bone_pose_scale(bone)
+			charge.track_insert_key(entry[0], time, value)
+	charge.set_meta(&"root_velocity", Vector3.ZERO)
+	model.queue_free()
+	return charge
 
 
 ## Where original clip time `time` lands once the wind-up (up to `end`) plays

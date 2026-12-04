@@ -84,6 +84,19 @@ var health := 50.0:
 ## the rest).
 @export var special_attack_speed: float = 1.5
 
+@export_group("Charge")
+## How far the charge carries the player (m) when nothing is in the way. The
+## player can't steer, attack or dash meanwhile; walls and enemies that block
+## movement stop it early.
+@export_range(1.0, 50.0, 0.5, "or_greater", "suffix:m") var charge_distance: float = 8.0
+## How fast the player charges (m/s): the charge lasts charge_distance / this.
+@export_range(1.0, 100.0, 0.5, "or_greater", "suffix:m/s") var charge_speed: float = 24.0
+## Time after a charge starts before you can charge again (s).
+@export_range(0.0, 60.0, 0.1, "or_greater", "suffix:s") var charge_cooldown: float = 5.0
+## The charge damages every enemy it passes within this distance (m) of the
+## player's body (once each per charge).
+@export_range(0.0, 3.0, 0.05, "or_greater", "suffix:m") var charge_hit_margin: float = 0.4
+
 @export_group("Damage")
 ## Each hit deals a whole number of damage from base_damage_min to
 ## base_damage_max (both included), before modifiers.
@@ -179,6 +192,20 @@ var _special_path := PackedVector2Array()
 var _special_yaw := PackedFloat32Array()
 var _special_strike_end := 1.0
 
+## Charge (see start_charge()) in progress; passed on to the model, which
+## holds the charge pose meanwhile.
+var is_charging: bool = false:
+	set(value):
+		is_charging = value
+		if is_node_ready():
+			$Pivot/PlayerModel.charging = value
+var charge_direction: Vector3 = Vector3.ZERO
+## How far (m) the current charge has carried the player so far.
+var charge_travelled: float = 0.0
+var charge_cooldown_left: float = 0.0
+## Server: enemies the current charge has already damaged (enemy → true).
+var _charge_hits: Dictionary = {}
+
 ## Server: enemies each hit of the current attack has already damaged, one
 ## Dictionary (enemy → true) per hit (see AttackHits). Damage is dealt only
 ## by the server, so this isn't part of the simulation state.
@@ -242,17 +269,21 @@ func _apply_color() -> void:
 ## Advances the player by one physics tick.
 ## `direction`: ground direction from the input (cleaned up here, because on
 ## the server it comes from the network). `dash_pressed` / `attack_pressed` /
-## `special_pressed`: the button was pressed this tick. `aim`: ground
-## direction to attack in (towards the mouse cursor), or zero to attack the
-## way the player faces.
-func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, special_pressed: bool, aim: Vector3, delta: float) -> void:
+## `special_pressed` / `charge_pressed`: the button was pressed this tick.
+## `aim`: ground direction to attack (or charge) in (towards the mouse
+## cursor), or zero to attack the way the player faces.
+func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, special_pressed: bool, charge_pressed: bool, aim: Vector3, delta: float) -> void:
 	direction = _clean_direction(direction)
 	dash_cooldown_left = max(dash_cooldown_left - delta, 0.0)
+	charge_cooldown_left = max(charge_cooldown_left - delta, 0.0)
 
 	if direction != Vector3.ZERO:
 		facing_direction = direction
 
-	if special_pressed:
+	if charge_pressed and can_charge():
+		# Also cancels a primary attack in progress.
+		start_charge(_clean_direction(aim))
+	elif special_pressed:
 		if can_attack():
 			start_special(_clean_leap(aim))
 		elif is_attacking:
@@ -272,6 +303,10 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 	# A dash also cancels an attack in progress.
 	if dash_pressed and can_dash():
 		start_dash()
+
+	if is_charging:
+		process_charge(delta)
+		return
 
 	if is_special_attacking:
 		process_special(delta)
@@ -302,7 +337,8 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 func get_sim_state() -> Array:
 	return [position, get_yaw(), facing_direction, is_dashing, dash_direction, dash_elapsed, dash_cooldown_left, velocity,
 		is_attacking, attack_elapsed, attack_direction, attack_index, attack_count, attack_queued, queued_aim,
-		is_special_attacking, special_elapsed, queued_special, combo_step, attack_reach]
+		is_special_attacking, special_elapsed, queued_special, combo_step, attack_reach,
+		is_charging, charge_direction, charge_travelled, charge_cooldown_left]
 
 
 func set_sim_state(state: Array) -> void:
@@ -326,6 +362,10 @@ func set_sim_state(state: Array) -> void:
 	queued_special = state[17]
 	combo_step = state[18]
 	attack_reach = state[19]
+	is_charging = state[20]
+	charge_direction = state[21]
+	charge_travelled = state[22]
+	charge_cooldown_left = state[23]
 
 
 ## Which way the capsule faces, as a rotation around the vertical axis.
@@ -355,7 +395,7 @@ func _clean_direction(direction: Vector3) -> Vector3:
 
 
 func can_dash() -> bool:
-	return not is_dashing and dash_cooldown_left <= 0.0 \
+	return not is_dashing and not is_charging and dash_cooldown_left <= 0.0 \
 			and (not is_special_attacking or special_elapsed >= get_special_landed_time())
 
 
@@ -385,6 +425,68 @@ func process_dash(delta: float) -> void:
 		velocity = Vector3.ZERO
 
 
+#region Charge
+
+## Whether a charge can start now: off cooldown and not rolling, leaping or
+## already charging. It may cut a primary attack short.
+func can_charge() -> bool:
+	return not is_charging and not is_dashing and not is_special_attacking and charge_cooldown_left <= 0.0
+
+
+## Charge: the player rushes charge_distance along `aim` (zero = the way it
+## faces) at charge_speed, sword thrust ahead, damaging every enemy it passes.
+## Walls and blocking enemies stop it early. Ends a primary attack it follows.
+func start_charge(aim: Vector3) -> void:
+	is_attacking = false
+	attack_queued = false
+	queued_special = false
+	combo_step = 0
+	charge_direction = aim if aim != Vector3.ZERO else facing_direction
+	charge_travelled = 0.0
+	charge_cooldown_left = charge_cooldown
+	_charge_hits.clear()
+	facing_direction = charge_direction
+	pivot.basis = Basis.looking_at(charge_direction)
+	is_charging = true
+
+
+## Share of a tick's step the charge must make to keep going: less means
+## something (a wall, a blocking enemy) stopped it.
+const CHARGE_BLOCKED_RATIO := 0.4
+
+func process_charge(delta: float) -> void:
+	var step := minf(charge_speed * delta, charge_distance - charge_travelled)
+	var start := global_position
+	velocity = charge_direction * (step / delta)
+	move_and_slide()
+	velocity = Vector3.ZERO
+	var moved := (global_position - start).dot(charge_direction)
+	charge_travelled += maxf(moved, 0.0)
+	_apply_charge_hits(start, global_position)
+	if charge_travelled >= charge_distance - 0.001 or moved < step * CHARGE_BLOCKED_RATIO:
+		is_charging = false
+
+
+## Server: damages the enemies the charge passed this tick (body to body
+## within charge_hit_margin of the path from `from` to `to`), once each.
+func _apply_charge_hits(from: Vector3, to: Vector3) -> void:
+	if not multiplayer.is_server():
+		return
+	from.y = 0
+	to.y = 0
+	for enemy: Node3D in AttackTargeting.enemies(get_tree()):
+		if _charge_hits.has(enemy):
+			continue
+		var at := enemy.global_position
+		at.y = 0
+		var closest := Geometry3D.get_closest_point_to_segment(at, from, to)
+		if closest.distance_to(at) <= AttackTargeting.radius_of(enemy) + _body_radius() + charge_hit_margin:
+			_charge_hits[enemy] = true
+			_damage(enemy)
+
+#endregion
+
+
 #region Attack
 
 ## How long the current attack lasts: its animation at `attack_speed`.
@@ -393,7 +495,7 @@ func get_attack_duration() -> float:
 
 
 func can_attack() -> bool:
-	return not is_attacking and not is_dashing and not is_special_attacking
+	return not is_attacking and not is_dashing and not is_special_attacking and not is_charging
 
 
 ## Starts combo step `step` (see COMBO_*). `aim`: direction to strike in;

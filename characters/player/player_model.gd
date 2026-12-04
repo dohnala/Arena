@@ -72,6 +72,16 @@ var special_attacking := false:
 			_ease_turns_for = ATTACK_TURN_EASE  # Ease into the aim, then follow.
 		special_attacking = value
 
+## True while the player charges (set by Player); holds the charge pose.
+var charging := false:
+	set(value):
+		if value and not charging:
+			# Charge straight along its direction, not while still turning.
+			_turn_offset = 0.0
+			if is_inside_tree():
+				_last_heading = _parent_yaw()
+		charging = value
+
 const BLEND_PARAM := &"parameters/Locomotion/blend_position"
 const SPRINT_RATE_PARAM := &"parameters/Locomotion/Sprint/Rate/scale"
 const ROLL_RATE_PARAM := &"parameters/Dash/Rate/scale"
@@ -84,6 +94,8 @@ const SPECIAL_DONE_CONDITION := &"parameters/conditions/special_done"
 const ATTACK_CONDITION := &"parameters/conditions/attack"
 const ATTACK_DONE_CONDITION := &"parameters/conditions/attack_done"
 const DASH_CONDITION := &"parameters/conditions/dash"
+const CHARGE_CONDITION := &"parameters/conditions/charge"
+const CHARGE_DONE_CONDITION := &"parameters/conditions/charge_done"
 const RECOVERED_CONDITION := &"parameters/conditions/recovered"
 ## Animation libraries are prefixed with their name ("sword/run").
 const SWORD_LIBRARY := "sword/"
@@ -370,12 +382,17 @@ func _update_animation(delta: float) -> void:
 	# when it ends. Not while dashing: a dash that cancels the attack goes to
 	# Dash instead.
 	_tree.set(ATTACK_CONDITION, attacking and playback.get_current_node() != &"Attack")
-	_tree.set(ATTACK_DONE_CONDITION, not attacking and not dashing and not special_attacking)
+	_tree.set(ATTACK_DONE_CONDITION, not attacking and not dashing and not special_attacking and not charging)
 
 	# Special attack: in while it lasts, back to locomotion after; a dash after
 	# the landing goes to Dash instead.
 	_tree.set(SPECIAL_CONDITION, special_attacking and playback.get_current_node() != &"Special")
 	_tree.set(SPECIAL_DONE_CONDITION, not special_attacking and not dashing)
+
+	# Charge: into the held pose while charging (from locomotion, an attack it
+	# cancels, or a roll still finishing), back to locomotion after.
+	_tree.set(CHARGE_CONDITION, charging and playback.get_current_node() != &"Charge")
+	_tree.set(CHARGE_DONE_CONDITION, not charging)
 
 	# Idles: when one has played through, cross-fade to a different one.
 	if sprint_weight < 0.5 and playback.get_current_node() == &"Locomotion":

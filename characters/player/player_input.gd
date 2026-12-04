@@ -35,20 +35,23 @@ var _target: Node3D = null
 
 ## Input for the current physics tick:
 ## {dir: camera-relative ground direction (length 0 or 1), dash: bool,
-## attack: bool (primary), special: bool (special attack), aim: where to
-## attack (see _read_aim()), zero when not attacking}.
+## attack: bool (primary), special: bool (special attack), charge: bool,
+## aim: where to attack or charge (see _read_aim()), zero when not attacking}.
 ## Call once per physics tick (buttons use "just pressed").
 func sample() -> Dictionary:
 	var attack := Input.is_action_just_pressed("attack_primary")
 	var special := Input.is_action_just_pressed("attack_special")
+	var charge := Input.is_action_just_pressed("attack_charge")
 	var direction := _read_move_direction()
 	return {
 		"dir": direction,
 		"dash": Input.is_action_just_pressed("dash"),
 		"attack": attack,
 		"special": special,
-		# The special wins when both are pressed (see Player.simulate()).
-		"aim": _read_aim(direction, special) if attack or special else Vector3.ZERO,
+		"charge": charge,
+		# The charge wins over attacks pressed in the same tick, then the
+		# special (see Player.simulate()); the charge aims like a primary attack.
+		"aim": _read_aim(direction, special and not charge) if attack or special or charge else Vector3.ZERO,
 	}
 
 
