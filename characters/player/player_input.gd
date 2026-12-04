@@ -15,7 +15,7 @@ const FEET_OFFSET := 1.0
 const MIN_LEAP := 0.01
 
 ## Gamepad aim assist: attacks go for an enemy within this distance (m, to its
-## surface)...
+## surface; the charge reaches as far as it travels, Player.charge_distance)...
 @export var assist_range: float = 4.0
 ## ...and this angle (degrees either side) of the stick direction, or of the
 ## way the player faces when the stick is centred.
@@ -51,7 +51,7 @@ func sample() -> Dictionary:
 		"charge": charge,
 		# The charge wins over attacks pressed in the same tick, then the
 		# special (see Player.simulate()); the charge aims like a primary attack.
-		"aim": _read_aim(direction, special and not charge) if attack or special or charge else Vector3.ZERO,
+		"aim": _read_aim(direction, special and not charge, charge) if attack or special or charge else Vector3.ZERO,
 	}
 
 
@@ -91,8 +91,9 @@ func _exit_tree() -> void:
 ## The special attack's leap (`leap` true) lands where aimed: its length is
 ## how far to leap (the leap's full length at most, see Player.start_special()),
 ## to striking distance of a target, else to the cursor.
-## `move_direction`: this tick's movement input.
-func _read_aim(move_direction: Vector3, leap: bool) -> Vector3:
+## `move_direction`: this tick's movement input. `charge`: aiming the charge,
+## whose aim assist reaches as far as the charge goes.
+func _read_aim(move_direction: Vector3, leap: bool, charge: bool = false) -> Vector3:
 	var player := get_parent() as Player
 	var camera := get_viewport().get_camera_3d()
 	var to_point := Vector3.ZERO
@@ -111,7 +112,8 @@ func _read_aim(move_direction: Vector3, leap: bool) -> Vector3:
 		# The last target may have died (and been freed) since.
 		if not is_instance_valid(_target):
 			_target = null
-		_target = AttackTargeting.pick_in_cone(get_tree(), player.global_position, axis, assist_range, assist_half_angle, _target)
+		var reach := player.charge_distance if charge else assist_range
+		_target = AttackTargeting.pick_in_cone(get_tree(), player.global_position, axis, reach, assist_half_angle, _target)
 		if _target == null:
 			return Vector3.ZERO
 	if _target != null:
