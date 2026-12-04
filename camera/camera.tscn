@@ -1,11 +1,6 @@
 [gd_scene format=3 uid="uid://difjiogp7dmrk"]
 
 [ext_resource type="Script" uid="uid://cm04yt77x02h2" path="res://camera/camera_follow.gd" id="1_follow"]
-[ext_resource type="Material" uid="uid://cgxip6qsjgc0m" path="res://camera/outline_material.tres" id="2_outline"]
-
-[sub_resource type="QuadMesh" id="QuadMesh_outline"]
-flip_faces = true
-size = Vector2(2, 2)
 
 [node name="CameraRig" type="Node3D" unique_id=220988624]
 script = ExtResource("1_follow")
@@ -19,10 +14,3 @@ transform = Transform3D(1, 0, 0, 0, 0.64278764, 0.76604444, 0, -0.76604444, 0.64
 fov = 25.0
 near = 0.1
 far = 200.0
-
-[node name="OutlinePostProcess" type="MeshInstance3D" parent="CameraPivot/Camera3D" unique_id=273254283]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1)
-material_override = ExtResource("2_outline")
-cast_shadow = 0
-extra_cull_margin = 16384.0
-mesh = SubResource("QuadMesh_outline")
