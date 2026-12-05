@@ -13,12 +13,6 @@ uniform float wave : hint_range(0.0, 0.2) = 0.05;
 uniform float flicker : hint_range(0.0, 0.1) = 0.03;
 // How fast (per second) the waves run back along the flame.
 uniform float wave_speed : hint_range(0.0, 60.0) = 26.0;
-// See-through towards the tail (around the character), solid at the tip:
-// the tail shows at tail_opacity, rising to full from solid_from to
-// solid_full (0..1 along the flame, 1 at the tip).
-uniform float tail_opacity : hint_range(0.0, 1.0) = 0.2;
-uniform float solid_from : hint_range(0.0, 1.0) = 0.45;
-uniform float solid_full : hint_range(0.0, 1.0) = 0.9;
 
 // Where the texture is sampled for `uv` at `time` (the waving flame).
 vec2 flame_uv(vec2 uv, float time) {
@@ -31,9 +25,7 @@ vec2 flame_uv(vec2 uv, float time) {
 
 // How much of the flame shows at `uv` (0..1): only the part from the tip back
 // to `strength`, with a soft end.
-// It also fades towards the tail (see tail_opacity).
 float flame_shown(vec2 uv) {
 	float reach = strength * 1.15;
-	float solid = mix(tail_opacity, 1.0, smoothstep(solid_from, solid_full, uv.x));
-	return smoothstep(1.0 - reach, 1.0 - reach + 0.15, uv.x) * solid;
+	return smoothstep(1.0 - reach, 1.0 - reach + 0.15, uv.x);
 }
