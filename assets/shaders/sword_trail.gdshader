@@ -1,6 +1,8 @@
 shader_type spatial;
 // Fire trail behind a swinging sword (see SwordFx). Additive and unshaded, so
 // black in the texture is invisible and bright parts feed the level's glow.
+// The texture's alpha channel isn't used here: sword_trail_border.gdshader
+// (the next pass) draws it as a dark border around the flame.
 // Works with the Mobile renderer (no screen or depth reads).
 //
 // UV.x: along the trail, 1 at its front (the blade), 0 a lifetime behind it.
@@ -15,7 +17,7 @@ uniform sampler2D trail_texture : source_color, filter_linear_mipmap, repeat_dis
 // Brightness; above 1 the core blooms with the level's glow.
 uniform float intensity : hint_range(0.0, 6.0) = 2.0;
 // Where in the texture (0..1 along it) the blade end and the tail end of the
-// trail sample.
+// trail sample (same in sword_trail_border.gdshader).
 uniform float head = 0.99;
 uniform float tail = 0.01;
 // Flicker: how much the flame shifts along the trail while it burns.

@@ -12,6 +12,8 @@ extends Node3D
 
 const TRAIL_SHADER := preload("res://assets/shaders/sword_trail.gdshader")
 const TRAIL_TEXTURE := preload("res://assets/vfx/sword_trail.png")
+## Second pass: a dark border around the flame (the texture's alpha).
+const BORDER_SHADER := preload("res://assets/shaders/sword_trail_border.gdshader")
 
 ## The sword (its origin is the grip, +Y runs to the tip, in metres).
 @export var sword_path: NodePath
@@ -35,7 +37,7 @@ const TRAIL_TEXTURE := preload("res://assets/vfx/sword_trail.png")
 @export var face_camera := true
 ## With face_camera: the trail's width, as a part of the blade it covers
 ## (blade_start to blade_end).
-@export_range(0.1, 1.5) var trail_width := 0.65
+@export_range(0.1, 1.5) var trail_width := 0.9
 ## How far back along the trail (0..1) it widens from nothing at the sword
 ## to its full width.
 @export_range(0.0, 1.0) var taper := 0.35
@@ -47,6 +49,8 @@ var _time := 0.0
 var _sword: Node3D
 var _mesh := ImmediateMesh.new()
 var _trail: MeshInstance3D
+## The border pass's material (front_age is set on it every frame).
+var _border: ShaderMaterial
 ## Camera position while the trail is rebuilt (face_camera).
 var _eye := Vector3.ZERO
 var _has_eye := false
@@ -70,6 +74,11 @@ func _ready() -> void:
 	material.shader = TRAIL_SHADER
 	material.set_shader_parameter(&"trail_texture", TRAIL_TEXTURE)
 	material.set_shader_parameter(&"intensity", trail_intensity)
+	_border = ShaderMaterial.new()
+	var border := _border
+	border.shader = BORDER_SHADER
+	border.set_shader_parameter(&"trail_texture", TRAIL_TEXTURE)
+	material.next_pass = border
 	_trail.material_override = material
 	add_child(_trail)
 
@@ -104,62 +113,124 @@ func _rebuild() -> void:
 		_eye = camera.global_position
 	_last_side = Vector3.ZERO
 	_front_time = _records[_records.size() - 1][2]
-	_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	# How long ago the front stopped growing, as a part of the lifetime: the
+	# border pass works out each point's freshness as UV.x minus this.
+	_border.set_shader_parameter(&"front_age", (_time - _front_time) / trail_lifetime)
+	var sections: Array = []
 	var count := _records.size()
 	for i in count - 1:
 		var steps := smoothing + 1
 		for s in steps:
-			_add_pair(i, float(s) / steps)
-	_add_pair(count - 2, 1.0)
+			sections.append(_section(i, float(s) / steps))
+	sections.append(_section(count - 2, 1.0))
+	# Where a turn is tighter than the trail is wide, the inner edge is pulled
+	# in (else it would fold back over itself). Smoothed along the trail
+	# (the tightest pull nearby, then averaged) so the edge doesn't jump.
+	var reach := smoothing + 1
+	var tip_pull := _smoothed(sections.map(func(x: Dictionary) -> float: return x.tip_pull), reach)
+	var hilt_pull := _smoothed(sections.map(func(x: Dictionary) -> float: return x.hilt_pull), reach)
+	_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for k in sections.size():
+		var x: Dictionary = sections[k]
+		# Everything fades as it ages.
+		var color := Color(1, 1, 1, pow(x.fresh, 1.3))
+		_mesh.surface_set_color(color)
+		_mesh.surface_set_uv(Vector2(x.u, 0.0))
+		_mesh.surface_add_vertex(x.middle + x.to_tip * tip_pull[k])
+		_mesh.surface_set_color(color)
+		_mesh.surface_set_uv(Vector2(x.u, 1.0))
+		_mesh.surface_add_vertex(x.middle + x.to_hilt * hilt_pull[k])
 	_mesh.surface_end()
 
 
-## Adds the trail's cross-section at `t` (0..1) between records `i` and i + 1
-## (Catmull-Rom through the neighbours).
-func _add_pair(i: int, t: float) -> void:
+## The trail's cross-section at `t` (0..1) between records `i` and i + 1
+## (Catmull-Rom through the neighbours): its middle, the offsets to its tip
+## and hilt edges, how far each edge may reach before folding over a tight
+## turn (tip_pull, hilt_pull: 0..1 of its offset), its place along the flame
+## texture (u) and how fresh it is.
+func _section(i: int, t: float) -> Dictionary:
 	var a: Array = _records[maxi(i - 1, 0)]
 	var b: Array = _records[i]
 	var c: Array = _records[i + 1]
 	var d: Array = _records[mini(i + 2, _records.size() - 1)]
 	var hilt := _spline(a[0], b[0], c[0], d[0], t)
 	var tip := _spline(a[1], b[1], c[1], d[1], t)
+	var middle := (hilt + tip) / 2.0
+	var to_tip := tip - middle
+	var tip_pull := 1.0
+	var hilt_pull := 1.0
 	if _has_eye:
 		# Same middle and width, but turned across the path towards the
 		# camera. The tip stays on the side the blade's tip was on at the
 		# start, then on the previous section's side (no twists).
-		var middle := (hilt + tip) / 2.0
-		# Direction of the smoothed path here.
-		var ahead := _spline(a[0] + a[1], b[0] + b[1], c[0] + c[1], d[0] + d[1], t + 0.02)
-		var behind := _spline(a[0] + a[1], b[0] + b[1], c[0] + c[1], d[0] + d[1], t - 0.02)
-		var along := ahead - behind
-		var side := along.cross(_eye - middle)
+		var ahead := _spline(a[0] + a[1], b[0] + b[1], c[0] + c[1], d[0] + d[1], t + 0.02) / 2.0
+		var behind := _spline(a[0] + a[1], b[0] + b[1], c[0] + c[1], d[0] + d[1], t - 0.02) / 2.0
+		var side := (ahead - behind).cross(_eye - middle)
 		if side.length_squared() > 1e-8:
-			side = side.normalized() * hilt.distance_to(tip) * trail_width / 2.0
+			var half := hilt.distance_to(tip) * trail_width / 2.0
+			side = side.normalized() * half
 			var keep := tip - hilt if _last_side == Vector3.ZERO else _last_side
 			if side.dot(keep) < 0.0:
 				side = -side
 			_last_side = side
-			tip = middle + side
-			hilt = middle - side
+			to_tip = side
+			# The edge on the inside of the turn reaches at most (almost)
+			# to the turn's centre, as the camera sees it.
+			var limit := clampf(_turn_radius(behind, middle, ahead, middle - _eye) * 0.9 / half, 0.0, 1.0)
+			if side.dot(ahead - 2.0 * middle + behind) > 0.0:
+				tip_pull = limit
+			else:
+				hilt_pull = limit
 	var time := lerpf(b[2], c[2], t)
-	var fresh := clampf(1.0 - (_time - time) / trail_lifetime, 0.0, 1.0)
 	# Along the flame texture: measured from the trail's front, so the front
 	# keeps the flame's pointed head even after the swing stops adding to it.
-	var along_flame := clampf(1.0 - (_front_time - time) / trail_lifetime, 0.0, 1.0)
+	var u := clampf(1.0 - (_front_time - time) / trail_lifetime, 0.0, 1.0)
 	# Narrow to a point at the sword, widening along the trail.
 	if taper > 0.0:
-		var middle := (hilt + tip) / 2.0
-		var widen := sqrt(clampf((1.0 - along_flame) / taper, 0.0, 1.0))
-		tip = middle + (tip - middle) * widen
-		hilt = middle + (hilt - middle) * widen
-	# Everything fades as it ages.
-	var color := Color(1, 1, 1, pow(fresh, 1.3))
-	_mesh.surface_set_color(color)
-	_mesh.surface_set_uv(Vector2(along_flame, 0.0))
-	_mesh.surface_add_vertex(tip)
-	_mesh.surface_set_color(color)
-	_mesh.surface_set_uv(Vector2(along_flame, 1.0))
-	_mesh.surface_add_vertex(hilt)
+		to_tip *= sqrt(clampf((1.0 - u) / taper, 0.0, 1.0))
+	return {
+		"middle": middle, "to_tip": to_tip, "to_hilt": -to_tip,
+		"tip_pull": tip_pull, "hilt_pull": hilt_pull, "u": u,
+		"fresh": clampf(1.0 - (_time - time) / trail_lifetime, 0.0, 1.0),
+	}
+
+
+## `values` eased along the trail: each the lowest within `reach` either
+## side, then averaged over the same reach.
+static func _smoothed(values: Array, reach: int) -> PackedFloat32Array:
+	var n := values.size()
+	var lowest := PackedFloat32Array()
+	lowest.resize(n)
+	for k in n:
+		var low: float = values[k]
+		for m in range(maxi(k - reach, 0), mini(k + reach + 1, n)):
+			low = minf(low, values[m])
+		lowest[k] = low
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for k in n:
+		var sum := 0.0
+		var from := maxi(k - reach, 0)
+		var to := mini(k + reach + 1, n)
+		for m in range(from, to):
+			sum += lowest[m]
+		out[k] = sum / (to - from)
+	return out
+
+
+## Radius of the path through `p0`, `p1`, `p2` (evenly spaced) as seen
+## along `view`: the path flattened onto the screen plane.
+static func _turn_radius(p0: Vector3, p1: Vector3, p2: Vector3, view: Vector3) -> float:
+	var n := view.normalized()
+	var v := p2 - p0
+	var bend := p2 - 2.0 * p1 + p0
+	v -= n * n.dot(v)
+	bend -= n * n.dot(bend)
+	var cross := v.cross(bend).length()
+	if cross < 1e-12:
+		return INF
+	# |v|^3 / |v x a| with v = (p2 - p0) / 2h and a = bend / h^2.
+	return pow(v.length(), 3.0) / (4.0 * cross)
 
 
 static func _spline(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
