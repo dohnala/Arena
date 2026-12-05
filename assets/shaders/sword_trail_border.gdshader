@@ -21,9 +21,6 @@ uniform float border_start : hint_range(0.0, 1.0) = 0.6;
 uniform float border_edge : hint_range(0.0, 1.0) = 0.85;
 // Part of its life (0..1, at the end) over which the border fades out.
 uniform float border_fade : hint_range(0.01, 1.0) = 0.25;
-// Set by SwordFx every frame: how long ago the trail's front stopped growing,
-// as a part of its lifetime (UV.x is measured from the front).
-uniform float front_age = 0.0;
 
 void fragment() {
 	float u = mix(tail, head, UV.x);
@@ -31,7 +28,8 @@ void fragment() {
 	ALBEDO = vec3(0.0);
 	// How fresh the trail is here (1: new, 0: gone). The border stays full
 	// while the flame burns and fades out only in its last part.
-	float fresh = clamp((UV.x - front_age) / border_fade, 0.0, 1.0);
+	// (SwordFx puts the point's freshness in the vertex colour's red.)
+	float fresh = clamp(COLOR.r / border_fade, 0.0, 1.0);
 	float silhouette = texture(trail_texture, vec2(u, UV.y)).a;
 	float border = smoothstep(border_start, border_edge, silhouette);
 	ALPHA = border * border_opacity * fresh;

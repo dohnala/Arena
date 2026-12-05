@@ -32,6 +32,7 @@ const BORDER_SHADER := preload("res://assets/shaders/charge_flame_border.gdshade
 @export var fade_out := 0.15
 
 var _sword: Node3D
+var _skeleton: Skeleton3D
 var _flame: MeshInstance3D
 var _material: ShaderMaterial
 var _border: ShaderMaterial
@@ -62,6 +63,11 @@ func _ready() -> void:
 	_flame.material_override = _material
 	_flame.visible = false
 	add_child(_flame)
+	# Placed once the sword's skeleton is posed for this frame (read earlier,
+	# the flame would be a frame behind the rushing blade).
+	_skeleton = SwordFx._skeleton_of(_sword)
+	if _skeleton:
+		_skeleton.skeleton_updated.connect(_place)
 
 
 ## Starts (true) or stops (false) burning.
@@ -78,6 +84,12 @@ func _process(delta: float) -> void:
 		_strength = minf(_strength + delta / fade_in, 1.0)
 	else:
 		_strength = maxf(_strength - delta / fade_out, 0.0)
+	if _skeleton == null:
+		_place()
+
+
+## Lays the flame along the blade as it is now.
+func _place() -> void:
 	var camera := get_viewport().get_camera_3d()
 	_flame.visible = _strength > 0.0 and _sword != null and camera != null
 	if not _flame.visible:

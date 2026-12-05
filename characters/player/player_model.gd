@@ -70,6 +70,9 @@ var special_attacking := false:
 	set(value):
 		if value and not special_attacking:
 			_ease_turns_for = ATTACK_TURN_EASE  # Ease into the aim, then follow.
+			_special_time = 0.0
+			_special_swing = 0
+			_last_tip_height = INF
 		special_attacking = value
 
 ## True while the player charges (set by Player); holds the charge pose.
@@ -120,6 +123,7 @@ const TELEPORT_DISTANCE := 2.0
 @onready var _body: Node3D = $Body
 @onready var _color_ring: MeshInstance3D = $ColorRing
 @onready var _sword_fx: SwordFx = $SwordFx
+@onready var _sword: Node3D = $Body/Armature/GeneralSkeleton/RightHandSocket/Sword
 @onready var _charge_fx: ChargeFx = $ChargeFx
 @onready var _charge_ghosts: ChargeGhosts = $ChargeGhosts
 @onready var _charge_dust: DustPuffs = $ChargeDust
@@ -153,6 +157,13 @@ var _shown_attack_count := -1
 var _swing_clip := &""
 var _swing_time := 0.0
 var _swing_rate := 1.0
+## How far into the special attack (s of clip time) and how fast it plays.
+var _special_time := 0.0
+var _special_rate := 1.0
+## The special attack's downswing: 0 not yet, 1 swinging down, 2 landed.
+var _special_swing := 0
+## Height (m) of the sword's tip above the floor last frame.
+var _last_tip_height := INF
 ## Idle clip names and the one playing, how long it has played and lasts.
 var _idle_clips: PackedStringArray = []
 var _idle_index := 0
@@ -290,6 +301,7 @@ func get_special_root_yaw() -> PackedFloat32Array:
 
 ## Plays the special attack at `speed` (Player's special_attack_speed).
 func configure_special(speed: float) -> void:
+	_special_rate = speed
 	_tree.set(SPECIAL_RATE_PARAM, speed)
 
 
@@ -346,9 +358,37 @@ func _process(delta: float) -> void:
 const SWORD_FX_LEAD := 0.05
 const SWORD_FX_LAG := 0.02
 
+## The special (jump) attack's downswing, when the sword trail burns: from
+## the moment the raised blade starts coming down (its tip highest, about
+## 0.78 s of clip time; not before SPECIAL_SWING_FROM, while it's still being
+## raised) until its tip reaches the floor (within SPECIAL_FLOOR, m; about
+## 0.97 s), before it slides aside back to the guard.
+const SPECIAL_SWING_FROM := 0.6
+const SPECIAL_FLOOR := 0.15
+## Where the sword's tip is (m along it from the grip).
+const SWORD_TIP := 1.14
+
 ## Burns the sword trail while the current swing is in one of its hit
-## windows (AttackHits), with a little lead and lag.
+## windows (AttackHits), with a little lead and lag, and during the special
+## attack's downswing.
 func _update_sword_fx(delta: float) -> void:
+	if special_attacking:
+		_special_time += delta * _special_rate
+		# The body's origin is at the feet (the floor).
+		var tip_height := (_sword.global_transform * Vector3(0, SWORD_TIP, 0)).y - _body.global_position.y
+		if _special_swing == 0 and _special_time >= SPECIAL_SWING_FROM and tip_height < _last_tip_height:
+			_special_swing = 1
+		elif _special_swing == 1 and tip_height <= SPECIAL_FLOOR:
+			_special_swing = 2
+		_last_tip_height = tip_height
+		var burning := _special_swing == 1
+		if burning:
+			# Seen from behind or in front, the overhead arc is almost edge-on
+			# to the camera, which the fold limit takes for a very tight turn
+			# and narrows the trail; keep its full width instead.
+			_sword_fx.limit_folds = false
+		_sword_fx.set_active(burning)
+		return
 	if not attacking or _swing_clip == &"":
 		_sword_fx.set_active(false)
 		return
@@ -360,6 +400,8 @@ func _update_sword_fx(delta: float) -> void:
 		if _swing_time >= hit[0] - lead and _swing_time <= hit[1] + lag:
 			burning = true
 			break
+	if burning:
+		_sword_fx.limit_folds = true
 	_sword_fx.set_active(burning)
 
 

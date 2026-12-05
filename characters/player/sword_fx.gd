@@ -7,13 +7,19 @@ extends Node3D
 ## The trail is a ribbon in world space: every frame the blade's hilt end and
 ## tip are recorded, and the strip between the records (smoothed, so fast
 ## spins stay round) is drawn with sword_trail.gdshader and fades out after
-## trail_lifetime. Purely visual: nothing here is simulated or synced; every
+## trail_lifetime. The flame texture is never stretched: it's laid along the
+## trail by distance at its own proportions, so it covers only the newest
+## stretch behind the blade (as long as the flame is at the trail's width),
+## and a shorter trail (a quick stroke) shows the whole flame scaled down. Purely visual: nothing here is simulated or synced; every
 ## machine draws it from the animation it plays. Off on the headless server.
 
 const TRAIL_SHADER := preload("res://assets/shaders/sword_trail.gdshader")
 const TRAIL_TEXTURE := preload("res://assets/vfx/sword_trail.png")
 ## Second pass: a dark border around the flame (the texture's alpha).
 const BORDER_SHADER := preload("res://assets/shaders/sword_trail_border.gdshader")
+## Part of the texture's length the flame is drawn from (the shaders' head
+## minus tail).
+const TEXTURE_SPAN := 0.98
 
 ## The sword (its origin is the grip, +Y runs to the tip, in metres).
 @export var sword_path: NodePath
@@ -41,23 +47,29 @@ const BORDER_SHADER := preload("res://assets/shaders/sword_trail_border.gdshader
 ## How far back along the trail (0..1) it widens from nothing at the sword
 ## to its full width.
 @export_range(0.0, 1.0) var taper := 0.35
+## With face_camera: where the trail turns tighter than it is wide, pull its
+## inner edge in so it doesn't fold over itself (see _section()).
+@export var limit_folds := true
+## How long the flame is drawn, as a part of its own proportions (1: as in
+## the texture; above 1 it's stretched longer along the trail).
+@export_range(0.5, 2.0) var flame_length := 1.0
 
 ## One record per frame: [hilt end, tip, time (s)].
 var _records: Array = []
 var _active := false
 var _time := 0.0
 var _sword: Node3D
+## The skeleton the sword hangs from (records are taken when it's posed).
+var _skeleton: Skeleton3D
 var _mesh := ImmediateMesh.new()
 var _trail: MeshInstance3D
-## The border pass's material (front_age is set on it every frame).
+## The border pass's material.
 var _border: ShaderMaterial
 ## Camera position while the trail is rebuilt (face_camera).
 var _eye := Vector3.ZERO
 var _has_eye := false
 ## Last cross-section's side (face_camera), so the ribbon doesn't twist.
 var _last_side := Vector3.ZERO
-## Time of the newest record (the trail's front) while it is rebuilt.
-var _front_time := 0.0
 
 
 func _ready() -> void:
@@ -65,6 +77,12 @@ func _ready() -> void:
 		set_process(false)
 		return
 	_sword = get_node_or_null(sword_path)
+	# The blade is recorded once its skeleton has been posed for this frame:
+	# read earlier (in _process), it would be a frame behind, which at the
+	# speed of a slam leaves the trail's front a metre short of the blade.
+	_skeleton = _skeleton_of(_sword)
+	if _skeleton:
+		_skeleton.skeleton_updated.connect(_update)
 	_trail = MeshInstance3D.new()
 	_trail.top_level = true  # World space: the trail stays where the blade was.
 	_trail.mesh = _mesh
@@ -93,7 +111,14 @@ func set_active(value: bool) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	if _active and _sword:
+	if _skeleton == null:
+		_update()
+
+
+## Records the blade (while active), drops what has burnt out and rebuilds.
+func _update() -> void:
+	# (At most one record per frame, should the skeleton update twice.)
+	if _active and _sword and (_records.is_empty() or _records[-1][2] < _time):
 		var grip := _sword.global_transform
 		_records.append([grip * Vector3(0, blade_start, 0), grip * Vector3(0, blade_end, 0), _time])
 	while not _records.is_empty() and _time - _records[0][2] > trail_lifetime:
@@ -112,10 +137,6 @@ func _rebuild() -> void:
 	if _has_eye:
 		_eye = camera.global_position
 	_last_side = Vector3.ZERO
-	_front_time = _records[_records.size() - 1][2]
-	# How long ago the front stopped growing, as a part of the lifetime: the
-	# border pass works out each point's freshness as UV.x minus this.
-	_border.set_shader_parameter(&"front_age", (_time - _front_time) / trail_lifetime)
 	var sections: Array = []
 	var count := _records.size()
 	for i in count - 1:
@@ -123,31 +144,64 @@ func _rebuild() -> void:
 		for s in steps:
 			sections.append(_section(i, float(s) / steps))
 	sections.append(_section(count - 2, 1.0))
-	# Where a turn is tighter than the trail is wide, the inner edge is pulled
-	# in (else it would fold back over itself). Smoothed along the trail
-	# (the tightest pull nearby, then averaged) so the edge doesn't jump.
+	# The flame along the trail, by distance back from the front (the blade):
+	# at its own proportions it's `full` long; a shorter trail shows all of it
+	# scaled down (narrower too), a longer one only its newest `full` metres.
+	var n := sections.size()
+	var back := PackedFloat32Array()
+	back.resize(n)
+	for k in range(n - 2, -1, -1):
+		back[k] = back[k + 1] + sections[k].middle.distance_to(sections[k + 1].middle)
+	var aspect := float(TRAIL_TEXTURE.get_width()) / TRAIL_TEXTURE.get_height() * TEXTURE_SPAN
+	var full: float = sections[n - 1].half * 2.0 * aspect * flame_length
+	var shown := minf(back[0], full)
+	if shown <= 0.0:
+		return
+	var first := 0  # The oldest section drawn (the one just past the flame's tail).
+	while first < n - 2 and back[first + 1] >= shown:
+		first += 1
+	var widths := PackedFloat32Array()
+	widths.resize(n)
+	var tip_pulls := []
+	var hilt_pulls := []
+	for k in n:
+		var x: Dictionary = sections[k]
+		x.u = clampf(1.0 - back[k] / shown, 0.0, 1.0)
+		# Scaled down with a short flame, and narrowing to a point at the sword.
+		var width := shown / full
+		if taper > 0.0:
+			width *= sqrt(clampf((1.0 - x.u) / taper, 0.0, 1.0))
+		widths[k] = width
+		# Where a turn is tighter than the trail is wide, the inner edge is
+		# pulled in (else it would fold back over itself).
+		var half: float = maxf(x.half * width, 1e-4)
+		tip_pulls.append(clampf(x.tip_reach / half, 0.0, 1.0))
+		hilt_pulls.append(clampf(x.hilt_reach / half, 0.0, 1.0))
+	# The pulls smoothed along the trail (the tightest nearby, then averaged)
+	# so the edge doesn't jump.
 	var reach := smoothing + 1
-	var tip_pull := _smoothed(sections.map(func(x: Dictionary) -> float: return x.tip_pull), reach)
-	var hilt_pull := _smoothed(sections.map(func(x: Dictionary) -> float: return x.hilt_pull), reach)
+	var tip_pull := _smoothed(tip_pulls, reach)
+	var hilt_pull := _smoothed(hilt_pulls, reach)
 	_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for k in sections.size():
+	for k in range(first, n):
 		var x: Dictionary = sections[k]
 		# Everything fades as it ages.
-		var color := Color(1, 1, 1, pow(x.fresh, 1.3))
+		# Red: how fresh it is (for the border pass's fade).
+		var color := Color(x.fresh, 1, 1, pow(x.fresh, 1.3))
 		_mesh.surface_set_color(color)
 		_mesh.surface_set_uv(Vector2(x.u, 0.0))
-		_mesh.surface_add_vertex(x.middle + x.to_tip * tip_pull[k])
+		_mesh.surface_add_vertex(x.middle + x.to_tip * widths[k] * tip_pull[k])
 		_mesh.surface_set_color(color)
 		_mesh.surface_set_uv(Vector2(x.u, 1.0))
-		_mesh.surface_add_vertex(x.middle + x.to_hilt * hilt_pull[k])
+		_mesh.surface_add_vertex(x.middle - x.to_tip * widths[k] * hilt_pull[k])
 	_mesh.surface_end()
 
 
 ## The trail's cross-section at `t` (0..1) between records `i` and i + 1
-## (Catmull-Rom through the neighbours): its middle, the offsets to its tip
-## and hilt edges, how far each edge may reach before folding over a tight
-## turn (tip_pull, hilt_pull: 0..1 of its offset), its place along the flame
-## texture (u) and how fresh it is.
+## (Catmull-Rom through the neighbours): its middle, the offset to its tip
+## edge at full width (the hilt edge is opposite) and its length (half), how
+## far (m) each edge may reach before folding over a tight turn (tip_reach,
+## hilt_reach) and how fresh it is.
 func _section(i: int, t: float) -> Dictionary:
 	var a: Array = _records[maxi(i - 1, 0)]
 	var b: Array = _records[i]
@@ -157,8 +211,9 @@ func _section(i: int, t: float) -> Dictionary:
 	var tip := _spline(a[1], b[1], c[1], d[1], t)
 	var middle := (hilt + tip) / 2.0
 	var to_tip := tip - middle
-	var tip_pull := 1.0
-	var hilt_pull := 1.0
+	var half := to_tip.length()
+	var tip_reach := INF
+	var hilt_reach := INF
 	if _has_eye:
 		# Same middle and width, but turned across the path towards the
 		# camera. The tip stays on the side the blade's tip was on at the
@@ -167,7 +222,7 @@ func _section(i: int, t: float) -> Dictionary:
 		var behind := _spline(a[0] + a[1], b[0] + b[1], c[0] + c[1], d[0] + d[1], t - 0.02) / 2.0
 		var side := (ahead - behind).cross(_eye - middle)
 		if side.length_squared() > 1e-8:
-			var half := hilt.distance_to(tip) * trail_width / 2.0
+			half = hilt.distance_to(tip) * trail_width / 2.0
 			side = side.normalized() * half
 			var keep := tip - hilt if _last_side == Vector3.ZERO else _last_side
 			if side.dot(keep) < 0.0:
@@ -176,21 +231,16 @@ func _section(i: int, t: float) -> Dictionary:
 			to_tip = side
 			# The edge on the inside of the turn reaches at most (almost)
 			# to the turn's centre, as the camera sees it.
-			var limit := clampf(_turn_radius(behind, middle, ahead, middle - _eye) * 0.9 / half, 0.0, 1.0)
-			if side.dot(ahead - 2.0 * middle + behind) > 0.0:
-				tip_pull = limit
-			else:
-				hilt_pull = limit
+			if limit_folds:
+				var limit := _turn_radius(behind, middle, ahead, middle - _eye) * 0.9
+				if side.dot(ahead - 2.0 * middle + behind) > 0.0:
+					tip_reach = limit
+				else:
+					hilt_reach = limit
 	var time := lerpf(b[2], c[2], t)
-	# Along the flame texture: measured from the trail's front, so the front
-	# keeps the flame's pointed head even after the swing stops adding to it.
-	var u := clampf(1.0 - (_front_time - time) / trail_lifetime, 0.0, 1.0)
-	# Narrow to a point at the sword, widening along the trail.
-	if taper > 0.0:
-		to_tip *= sqrt(clampf((1.0 - u) / taper, 0.0, 1.0))
 	return {
-		"middle": middle, "to_tip": to_tip, "to_hilt": -to_tip,
-		"tip_pull": tip_pull, "hilt_pull": hilt_pull, "u": u,
+		"middle": middle, "to_tip": to_tip, "half": half,
+		"tip_reach": tip_reach, "hilt_reach": hilt_reach, "u": 0.0,
 		"fresh": clampf(1.0 - (_time - time) / trail_lifetime, 0.0, 1.0),
 	}
 
@@ -235,3 +285,10 @@ static func _turn_radius(p0: Vector3, p1: Vector3, p2: Vector3, view: Vector3) -
 
 static func _spline(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
 	return p1.cubic_interpolate(p2, p0, p3, t)
+
+
+## The skeleton `node` hangs from (through bone attachments), if any.
+static func _skeleton_of(node: Node) -> Skeleton3D:
+	while node != null and not node is Skeleton3D:
+		node = node.get_parent()
+	return node as Skeleton3D

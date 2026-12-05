@@ -7,7 +7,8 @@ shader_type spatial;
 //
 // UV.x: along the trail, 1 at its front (the blade), 0 a lifetime behind it.
 // UV.y: across the blade, 0 at the tip, 1 towards the hilt.
-// COLOR.a: fades the whole trail point out as it ages.
+// COLOR.a: fades the whole trail point out as it ages (COLOR.r: how fresh it
+// is, for the border pass).
 //
 // The texture is one flame laid along the trail: wispy tail on the left, the
 // bright core in the middle, a thin point on the right at the blade.
