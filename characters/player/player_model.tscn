@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://characters/player/sword_fx.gd" id="8_sword_fx"]
 [ext_resource type="Script" path="res://characters/player/charge_fx.gd" id="9_charge_fx"]
 [ext_resource type="Script" path="res://characters/player/charge_ghosts.gd" id="10_charge_ghosts"]
+[ext_resource type="Script" path="res://effects/dust_puffs.gd" id="11_dust_puffs"]
 
 [sub_resource type="TorusMesh" id="TorusMesh_ring"]
 inner_radius = 0.6
@@ -59,3 +60,10 @@ sword_path = NodePath("../Body/Armature/GeneralSkeleton/RightHandSocket/Sword")
 script = ExtResource("10_charge_ghosts")
 skeleton_path = NodePath("../Body/Armature/GeneralSkeleton")
 sword_mesh_path = NodePath("../Body/Armature/GeneralSkeleton/RightHandSocket/Sword/Model/SwordMesh")
+
+[node name="ChargeDust" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.9, 0)
+emitting = false
+amount = 32
+lifetime = 0.8
+script = ExtResource("11_dust_puffs")

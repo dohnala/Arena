@@ -122,6 +122,7 @@ const TELEPORT_DISTANCE := 2.0
 @onready var _sword_fx: SwordFx = $SwordFx
 @onready var _charge_fx: ChargeFx = $ChargeFx
 @onready var _charge_ghosts: ChargeGhosts = $ChargeGhosts
+@onready var _charge_dust: DustPuffs = $ChargeDust
 
 ## Ground speed of the Sprint clip at this model's size (m/s).
 var _sprint_ground_speed := 1.0
@@ -333,9 +334,11 @@ func _process(delta: float) -> void:
 	_update_facing(delta)
 	_update_animation(delta)
 	_update_sword_fx(delta)
-	# The charge burns the sword and leaves afterimages while it lasts.
+	# The charge burns the sword, leaves afterimages and kicks up dust while
+	# it lasts.
 	_charge_fx.set_active(charging)
 	_charge_ghosts.set_active(charging)
+	_charge_dust.set_active(charging)
 
 
 ## How much earlier (s) than its hit window a swing's flame starts, and how
