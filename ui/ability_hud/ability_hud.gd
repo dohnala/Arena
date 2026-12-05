@@ -4,9 +4,8 @@ extends CanvasLayer
 ## the button it's on underneath (keyboard / mouse, or PlayStation-style
 ## gamepad buttons, whichever the player used last).
 ##
-## Cooldowns: the icon goes dark and a gold bar fills clockwise around the
-## inside of the frame (ability_icon.gdshader) with the seconds left in the
-## middle; the icon flashes when it's ready again. Pressing an ability gives
+## Cooldowns: the icon is greyed out and dark (ability_icon.gdshader) with the
+## seconds left in the middle; the icon flashes when it's ready again. Pressing an ability gives
 ## its slot a small bounce, or a shake while it's still on cooldown.
 ##
 ## Every position below is in texture pixels (the textures are drawn at 2x for
@@ -18,19 +17,18 @@ const FRAME := preload("res://assets/ui/hud/ability_frame.png")
 const PLAQUE := preload("res://assets/ui/hud/key_plaque.png")
 const ICON_SHADER := preload("res://ui/ability_hud/ability_icon.gdshader")
 
-## The abilities, left to right. `cooldown_left` / `cooldown`: the Player
-## properties with the seconds still to go and the full cooldown (empty when
-## the ability has none). `zoom` / `offset`: how the icon painting is fitted
+## The abilities, left to right. `cooldown_left`: the Player property with
+## the cooldown's seconds still to go (empty when the ability has none). `zoom` / `offset`: how the icon painting is fitted
 ## into the diamond (see ability_icon.gdshader).
 const ABILITIES := [
 	{"action": "attack_charge", "icon": preload("res://assets/ui/hud/warrior_attack_charge.png"),
-		"cooldown_left": "charge_cooldown_left", "cooldown": "charge_cooldown", "zoom": 1.6, "offset": Vector2.ZERO},
+		"cooldown_left": "charge_cooldown_left", "zoom": 1.6, "offset": Vector2.ZERO},
 	{"action": "attack_primary", "icon": preload("res://assets/ui/hud/warrior_attack_primary.png"),
-		"cooldown_left": "", "cooldown": "", "zoom": 1.6, "offset": Vector2.ZERO},
+		"cooldown_left": "", "zoom": 1.6, "offset": Vector2.ZERO},
 	{"action": "attack_special", "icon": preload("res://assets/ui/hud/warrior_attack_special.png"),
-		"cooldown_left": "", "cooldown": "", "zoom": 1.6, "offset": Vector2.ZERO},
+		"cooldown_left": "", "zoom": 1.6, "offset": Vector2.ZERO},
 	{"action": "dash", "icon": preload("res://assets/ui/hud/warrior_dash.png"),
-		"cooldown_left": "dash_cooldown_left", "cooldown": "dash_cooldown", "zoom": 1.6, "offset": Vector2.ZERO},
+		"cooldown_left": "dash_cooldown_left", "zoom": 1.6, "offset": Vector2.ZERO},
 ]
 
 ## Slot centres along the slab, and how high the diamonds sit: their centre
@@ -49,9 +47,8 @@ const OUTLINE_COLOR := Color(0.05, 0.03, 0.03)
 @export var hud_scale := 0.45
 ## Distance from the bottom of the screen.
 @export var margin := 12.0
-## Cooldown bar and the seconds left on it.
-@export var cooldown_bar_color := Color(0.25, 0.9, 0.75)
-@export var cooldown_text_color := Color(1.0, 0.32, 0.26)
+## The seconds left on a cooldown.
+@export var cooldown_text_color := Color(1.0, 0.8, 0.3)
 
 var _player: Player
 var _player_input: PlayerInput
@@ -84,7 +81,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	for slot in _slots:
-		slot.set_cooldown_colors(cooldown_bar_color, cooldown_text_color)
+		slot.set_cooldown_color(cooldown_text_color)
 
 ## Shows `player`'s abilities from now on.
 func set_player(player: Player) -> void:
@@ -132,7 +129,6 @@ func _process(_delta: float) -> void:
 class Slot extends Control:
 	var action: String
 	var _cooldown_left_property: String
-	var _cooldown_property: String
 	var _material: ShaderMaterial
 	var _seconds: Label
 	var _plaque: NinePatchRect
@@ -148,7 +144,6 @@ class Slot extends Control:
 	func _init(ability: Dictionary) -> void:
 		action = ability.action
 		_cooldown_left_property = ability.cooldown_left
-		_cooldown_property = ability.cooldown
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		size = FRAME.get_size()
 		pivot_offset = size / 2
@@ -239,21 +234,18 @@ class Slot extends Control:
 
 	func update_cooldown(player: Player) -> void:
 		var left := 0.0
-		var total := 1.0
 		if _cooldown_left_property != "":
 			left = player.get(_cooldown_left_property)
-			total = maxf(player.get(_cooldown_property), 0.001)
-		set_cooldown(left, total)
+		set_cooldown(left)
 
-	## Colours of the cooldown bar and the seconds left.
-	func set_cooldown_colors(bar: Color, text: Color) -> void:
-		_material.set_shader_parameter("bar_color", bar)
+	## Colour of the seconds left.
+	func set_cooldown_color(text: Color) -> void:
 		_seconds.add_theme_color_override("font_color", text)
 
-	## Shows `left` seconds of a `total`-second cooldown (0 = ready).
-	func set_cooldown(left: float, total: float) -> void:
+	## Shows `left` seconds of cooldown still to go (0 = ready).
+	func set_cooldown(left: float) -> void:
 		var cooling := left > 0.0
-		_material.set_shader_parameter("cooldown", clampf(left / total, 0.0, 1.0))
+		_material.set_shader_parameter("unusable", 1.0 if cooling else 0.0)
 		_seconds.visible = cooling
 		if cooling:
 			# Whole seconds, rounded up: shows 1 until it's ready.
