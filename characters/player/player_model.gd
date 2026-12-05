@@ -131,6 +131,7 @@ const TELEPORT_DISTANCE := 2.0
 @onready var _charge_dust: DustPuffs = $ChargeDust
 @onready var _ground_cracks: GroundCracks = $GroundCracks
 @onready var _impact_sparks: ImpactSparks = $ImpactSparks
+@onready var _impact_dust: DustPuffs = $ImpactDust
 
 ## Ground speed of the Sprint clip at this model's size (m/s).
 var _sprint_ground_speed := 1.0
@@ -377,6 +378,9 @@ const SWORD_FX_LAG := 0.02
 ## 0.97 s), before it slides aside back to the guard.
 const SPECIAL_SWING_FROM := 0.6
 const SPECIAL_FLOOR := 0.15
+## Where the impact's dust starts: within this part of the landing hit's
+## radius around its centre.
+const IMPACT_DUST_AREA := 0.3
 ## Where the sword's tip is (m along it from the grip).
 const SWORD_TIP := 1.14
 
@@ -394,12 +398,13 @@ func _update_sword_fx(delta: float) -> void:
 			_special_swing = 2
 			# The blade strikes the floor: crack it around the landing hit,
 			# centred like the hit, ahead of the player (where it's drawn),
-			# and throw sparks up out of it.
+			# and throw sparks and a cloud of dust up out of it.
 			var ahead := Vector3(special_direction.x, 0.0, special_direction.z).normalized()
 			var centre := get_parent_node_3d().get_global_transform_interpolated().origin + ahead * _special_offset
 			var impact := Vector3(centre.x, _body.global_position.y, centre.z)
 			_ground_cracks.burst(impact, _special_radius)
 			_impact_sparks.burst(impact)
+			_impact_dust.burst(impact, _special_radius * IMPACT_DUST_AREA)
 		_last_tip_height = tip_height
 		var burning := _special_swing == 1
 		if burning:

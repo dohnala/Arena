@@ -23,6 +23,8 @@ const PUFF_SHADER := preload("res://assets/shaders/dust_puff.gdshader")
 ## How fast (m/s) the puffs drift out, and how widely (degrees from up).
 @export var drift := Vector2(0.3, 0.9)
 @export_range(0.0, 180.0) var spread := 70.0
+## How quickly the puffs slow down (higher: a quick push, then a hang).
+@export var damping := Vector2(1.0, 2.0)
 
 
 func _ready() -> void:
@@ -40,8 +42,8 @@ func _ready() -> void:
 	process.initial_velocity_min = drift.x
 	process.initial_velocity_max = drift.y
 	process.gravity = Vector3.ZERO
-	process.damping_min = 1.0
-	process.damping_max = 2.0
+	process.damping_min = damping.x
+	process.damping_max = damping.y
 	process.angle_min = -180.0
 	process.angle_max = 180.0
 	process.angular_velocity_min = -40.0
@@ -88,3 +90,14 @@ func _ready() -> void:
 func set_active(value: bool) -> void:
 	if DisplayServer.get_name() != "headless":
 		emitting = value
+
+
+## Throws one cloud of dust at `point` (on the floor; for one_shot puffs),
+## starting within `extent` (m) of it; a cloud still in the air is cut
+## short.
+func burst(point: Vector3, extent: float) -> void:
+	if DisplayServer.get_name() == "headless" or process_material == null:
+		return
+	(process_material as ParticleProcessMaterial).emission_box_extents = Vector3(extent, area.y, extent)
+	global_position = point
+	restart()
