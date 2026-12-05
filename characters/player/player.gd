@@ -738,6 +738,12 @@ func get_special_attack_distance() -> float:
 	return special_attack_distance
 
 
+## How far a dash carries the player (m) when nothing is in the way: the
+## roll's own root motion.
+func get_dash_distance() -> float:
+	return _dash_path[_dash_path.size() - 1].length() if not _dash_path.is_empty() else 0.0
+
+
 ## Damages the enemies the current attack's hits (AttackHits) catch between
 ## clip times `from` and `to` (this tick). Server only: clients see the result
 ## through the enemies' health.

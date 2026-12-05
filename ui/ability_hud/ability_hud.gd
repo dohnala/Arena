@@ -8,6 +8,11 @@ extends CanvasLayer
 ## seconds left in the middle; the icon flashes when it's ready again. Pressing an ability gives
 ## its slot a small bounce, or a shake while it's still on cooldown.
 ##
+## Tooltips (AbilityTooltip): hovering an ability with the mouse shows its
+## tooltip above it. On a gamepad, ability_info (the touchpad) opens the
+## first ability's tooltip, the d-pad's left / right moves between them and
+## ability_info again closes it.
+##
 ## Every position below is in texture pixels (the textures are drawn at 2x for
 ## sharp scaling); hud_scale sizes the whole thing on screen.
 
@@ -18,17 +23,29 @@ const PLAQUE := preload("res://assets/ui/hud/key_plaque.png")
 const ICON_SHADER := preload("res://ui/ability_hud/ability_icon.gdshader")
 
 ## The abilities, left to right. `cooldown_left`: the Player property with
-## the cooldown's seconds still to go (empty when the ability has none). `zoom` / `offset`: how the icon painting is fitted
+## the cooldown's seconds still to go (empty when the ability has none).
+## `name` / `description`: the tooltip's; in the description, {placeholders}
+## are filled with the player's current numbers (see _numbers()) and [b]
+## marks them bold. `stat`: the tooltip's stat line, &"cooldown",
+## &"attack_speed" or empty. `zoom` / `offset`: how the icon painting is fitted
 ## into the diamond (see ability_icon.gdshader).
 const ABILITIES := [
 	{"action": "attack_charge", "icon": preload("res://assets/ui/hud/warrior_attack_charge.png"),
-		"cooldown_left": "charge_cooldown_left", "zoom": 1.6, "offset": Vector2.ZERO},
+		"cooldown_left": "charge_cooldown_left", "zoom": 1.6, "offset": Vector2.ZERO,
+		"name": "Blazing Charge", "stat": &"cooldown",
+		"description": "Charge [b]{charge_distance} m[/b] forward wreathed in flame, dealing [b]{damage}[/b] damage to every enemy in your path."},
 	{"action": "attack_primary", "icon": preload("res://assets/ui/hud/warrior_attack_primary.png"),
-		"cooldown_left": "", "zoom": 1.6, "offset": Vector2.ZERO},
+		"cooldown_left": "", "zoom": 1.6, "offset": Vector2.ZERO,
+		"name": "Cinder Slash", "stat": &"attack_speed",
+		"description": "Two quick slashes and a spinning finisher, each dealing [b]{damage}[/b] damage to enemies within [b]{primary_reach} m[/b]."},
 	{"action": "attack_special", "icon": preload("res://assets/ui/hud/warrior_attack_special.png"),
-		"cooldown_left": "", "zoom": 1.6, "offset": Vector2.ZERO},
+		"cooldown_left": "", "zoom": 1.6, "offset": Vector2.ZERO,
+		"name": "Ground Slam", "stat": &"",
+		"description": "Leap forward and slam the ground, dealing [b]{damage}[/b] damage to all enemies within [b]{special_radius} m[/b] of the impact."},
 	{"action": "dash", "icon": preload("res://assets/ui/hud/warrior_dash.png"),
-		"cooldown_left": "dash_cooldown_left", "zoom": 1.6, "offset": Vector2.ZERO},
+		"cooldown_left": "dash_cooldown_left", "zoom": 1.6, "offset": Vector2.ZERO,
+		"name": "Roll", "stat": &"cooldown",
+		"description": "Roll [b]{dash_distance} m[/b] in the direction you're moving."},
 ]
 
 ## Slot centres along the slab, and how high the diamonds sit: their centre
@@ -41,6 +58,10 @@ const PLAQUE_Y := 132.0
 const PLAQUE_MIN_WIDTH := 150.0
 const PLAQUE_PADDING := 74.0
 const TEXT_COLOR := Color(0.96, 0.9, 0.78)
+## Gap between a tooltip and the top of its ability's diamond.
+const TOOLTIP_GAP := 24.0
+## Gamepad: opens / closes the tooltips (see the class description).
+const INFO_ACTION := &"ability_info"
 const OUTLINE_COLOR := Color(0.05, 0.03, 0.03)
 
 ## On-screen size (texture pixels to screen pixels).
@@ -48,6 +69,7 @@ const OUTLINE_COLOR := Color(0.05, 0.03, 0.03)
 ## Distance from the bottom of the screen.
 @export var margin := 12.0
 ## The seconds left on a cooldown.
+## (The tooltips' stat values use it too.)
 @export var cooldown_text_color := Color(1.0, 0.8, 0.3)
 
 var _player: Player
@@ -55,6 +77,10 @@ var _player_input: PlayerInput
 var _using_mouse := true
 var _root: Control
 var _slots: Array[Slot] = []
+var _tooltip: AbilityTooltip
+## The ability whose tooltip shows (-1: none), and the one the gamepad opened.
+var _shown := -1
+var _inspected := -1
 
 
 func _init() -> void:
@@ -77,6 +103,10 @@ func _init() -> void:
 		_root.add_child(slot)
 		_slots.append(slot)
 
+	_tooltip = AbilityTooltip.new(FRAME, ICON_SHADER)
+	_tooltip.visible = false
+	_root.add_child(_tooltip)
+
 
 
 func _ready() -> void:
@@ -98,6 +128,7 @@ func set_player(player: Player) -> void:
 
 func _on_using_mouse_changed(using_mouse: bool) -> void:
 	_using_mouse = using_mouse
+	_inspected = -1
 	_update_bindings()
 
 
@@ -109,6 +140,13 @@ func _update_bindings() -> void:
 func _input(event: InputEvent) -> void:
 	if not visible or event.is_echo():
 		return
+	if event.is_action_pressed(INFO_ACTION):
+		_inspected = 0 if _inspected < 0 else -1
+	elif _inspected >= 0 and event is InputEventJoypadButton and event.pressed:
+		if event.button_index == JOY_BUTTON_DPAD_LEFT:
+			_inspected = posmod(_inspected - 1, _slots.size())
+		elif event.button_index == JOY_BUTTON_DPAD_RIGHT:
+			_inspected = posmod(_inspected + 1, _slots.size())
 	for slot in _slots:
 		if event.is_action_pressed(slot.action):
 			slot.pressed()
@@ -123,6 +161,69 @@ func _process(_delta: float) -> void:
 	_root.scale = Vector2.ONE * hud_scale
 	_root.position = Vector2((screen.x - _root.size.x * hud_scale) / 2,
 			screen.y - margin - _root.size.y * hud_scale)
+	_update_tooltip()
+
+
+## Shows the tooltip of the hovered ability (or the one the gamepad opened).
+func _update_tooltip() -> void:
+	var shown := -1
+	if _using_mouse:
+		for i in _slots.size():
+			if _slots[i].is_hovered():
+				shown = i
+	else:
+		shown = _inspected
+	if shown != _shown:
+		_shown = shown
+		if shown >= 0:
+			_fill_tooltip(shown)
+	_tooltip.visible = shown >= 0
+	if shown < 0:
+		return
+	# Above the diamond, centred on it but kept within the screen.
+	var slot := _slots[shown]
+	var width := _tooltip.size.x
+	var x := slot.position.x + slot.size.x / 2 - width / 2
+	var screen_left := -_root.position.x / hud_scale
+	var screen_right := screen_left + get_viewport().get_visible_rect().size.x / hud_scale
+	x = clampf(x, screen_left + 8, screen_right - 8 - width)
+	_tooltip.position = Vector2(x, slot.position.y - TOOLTIP_GAP - _tooltip.size.y)
+
+
+func _fill_tooltip(index: int) -> void:
+	var ability: Dictionary = ABILITIES[index]
+	var numbers := _numbers()
+	var stat_text := ""
+	var stat_value := ""
+	match ability.stat:
+		&"cooldown":
+			stat_text = "Cooldown:"
+			# The full cooldown: the cooldown_left property without "_left".
+			stat_value = "%s s" % _number(_player.get(String(ability.cooldown_left).trim_suffix("_left")))
+		&"attack_speed":
+			stat_text = "Attack Speed:"
+			stat_value = "%s / s" % _number(_player.attack_speed)
+	_tooltip.show_ability(ability.icon, ability.zoom, ability.offset, ability.name,
+			String(ability.description).format(numbers), ability.stat, stat_text, stat_value, cooldown_text_color)
+
+
+## The player's numbers the descriptions use.
+func _numbers() -> Dictionary:
+	var low := mini(_player.base_damage_min, _player.base_damage_max)
+	var high := maxi(_player.base_damage_min, _player.base_damage_max)
+	return {
+		"damage": str(low) if low == high else "%d–%d" % [low, high],
+		"charge_distance": _number(_player.charge_distance),
+		"primary_reach": _number(_player.get_primary_attack_distance()),
+		"special_radius": _number(_player.get_special_attack_distance()),
+		"dash_distance": _number(_player.get_dash_distance()),
+	}
+
+
+## `value` with at most one decimal (8, 2.3).
+static func _number(value: float) -> String:
+	var snapped := snappedf(value, 0.1)
+	return str(roundi(snapped)) if is_equal_approx(snapped, roundf(snapped)) else "%.1f" % snapped
 
 
 ## One ability: icon, frame, seconds left and the button plaque below.
@@ -253,6 +354,11 @@ class Slot extends Control:
 		elif _was_cooling:
 			_ready_flash()
 		_was_cooling = cooling
+
+	## True while the mouse is over the diamond.
+	func is_hovered() -> bool:
+		var p := get_local_mouse_position() - size / 2
+		return absf(p.x) + absf(p.y) <= size.x * 0.41
 
 	func is_cooling() -> bool:
 		return _was_cooling
