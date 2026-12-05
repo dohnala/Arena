@@ -51,6 +51,12 @@ extends Node3D
 @export var min_sprint_rate := 0.0
 @export var max_sprint_rate := 2.0
 
+## How the sword trail is drawn along each swing's arc. EMBERS: flame
+## wisps burning out into smoke, like a swung torch (SwordEmbers). RIBBON:
+## the older flame ribbon (SwordFx).
+enum TrailStyle { EMBERS, RIBBON }
+@export var trail_style := TrailStyle.EMBERS
+
 ## True while the player dashes (set by Player); plays the roll.
 var dashing := false:
 	set(value):
@@ -175,6 +181,8 @@ var _special_clip := &""
 ## into its clip (s of clip time).
 var _arc := {}
 var _arc_time := 0.0
+## The ember trail (see trail_style).
+var _embers: SwordEmbers
 ## Idle clip names and the one playing, how long it has played and lasts.
 var _idle_clips: PackedStringArray = []
 var _idle_index := 0
@@ -195,6 +203,9 @@ func _ready() -> void:
 	_special_clip = StringName(String(_clip_of(&"Special")).trim_prefix(SWORD_LIBRARY))
 	# The trail follows the swing's clean arc, not the blade itself.
 	_sword_fx.edges = _arc_edges
+	_embers = SwordEmbers.new()
+	_embers.name = &"SwordEmbers"
+	add_child(_embers)
 
 
 ## Fits the roll to the player's dash: the whole clip plays over `duration`
@@ -396,25 +407,32 @@ func _update_sword_fx(delta: float) -> void:
 			_ground_cracks.burst(impact, _special_radius)
 			_impact_sparks.burst(impact)
 			_impact_dust.burst(impact, _special_radius * IMPACT_DUST_AREA)
-		var burning := not _arc.is_empty()
-		if burning:
-			# Seen from behind or in front, the overhead arc is almost edge-on
-			# to the camera, which the fold limit takes for a very tight turn
-			# and narrows the trail; keep its full width instead.
-			_sword_fx.limit_folds = false
-		_sword_fx.set_active(burning)
+		# Seen from behind or in front, the overhead arc is almost edge-on to
+		# the camera, which the ribbon's fold limit takes for a very tight
+		# turn and narrows the trail; keep its full width instead.
+		_burn_trail(false)
 		return
 	if not attacking or _swing_clip == &"":
 		_arc = {}
-		_sword_fx.set_active(false)
+		_burn_trail(true)
 		return
 	_swing_time += delta * _swing_rate
 	_arc = SwordArcs.burning(_swing_clip, _swing_time)
 	_arc_time = _swing_time
+	_burn_trail(true)
+
+
+## Burns the trail (trail_style) along the arc burning now, if any.
+## `limit_folds`: the ribbon's (see SwordFx).
+func _burn_trail(limit_folds: bool) -> void:
 	var burning := not _arc.is_empty()
 	if burning:
-		_sword_fx.limit_folds = true
-	_sword_fx.set_active(burning)
+		_sword_fx.limit_folds = limit_folds
+	_sword_fx.set_active(burning and trail_style == TrailStyle.RIBBON)
+	if burning and trail_style == TrailStyle.EMBERS:
+		_embers.sweep(_arc_edges(), _arc.inner / _arc.outer)
+	else:
+		_embers.stop()
 
 
 ## The trail's inner and outer edge (world) on the arc burning now, where

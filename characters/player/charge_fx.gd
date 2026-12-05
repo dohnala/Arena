@@ -1,8 +1,12 @@
 class_name ChargeFx
 extends Node3D
-## Flame around the sword while the player charges: one card laid along the
-## blade, its point at the tip and its tongues streaming back past the hand,
-## turned around the blade to face the camera (charge_flame.gdshader).
+## Flame around the sword while the player charges. With use_embers (the
+## default), flame wisps (SwordEmbers, like the swings' trail) start at the
+## fiery point ahead of the tip and part to both sides as the player rushes
+## through them, flowing around the sword and body like air, burning out
+## into smoke. Otherwise one card laid along
+## the blade, its point at the tip and its tongues streaming back past the
+## hand, turned around the blade to face the camera (charge_flame.gdshader).
 ## PlayerModel turns it on (set_active()) for the length of the charge; it
 ## lights once the arm has thrust the blade ahead (not while it still swings
 ## into the pose), grows out of the tip and draws back into it. Purely
@@ -18,6 +22,23 @@ const BORDER_SHADER := preload("res://assets/shaders/charge_flame_border.gdshade
 ## Where the flame's point sits along the sword (m from the grip): out ahead
 ## of the blade's tip (at 1.14), as a spearhead of fire leading the thrust.
 @export var tip := 1.75
+## Embers (SwordEmbers) instead of the flame card.
+@export var use_embers := true
+## How fast (m/s) the embers part to the sides as the thrust runs through
+## them, and how fast they slow down (per second): together, about how far
+## aside they go (speed / slow, m).
+@export var ember_spread := 3.2
+@export var ember_slow := 6.0
+## The embers' size, as a part of the swings' trail's.
+@export var ember_size := 1.5
+## Embers per metre the point ahead of the blade travels.
+@export var ember_density := 240.0
+## How dark the embers' smoke gets at most (0..1).
+@export var ember_smoke := 0.15
+## The embers start once the blade points within this angle (degrees) of the
+## way the player faces: stricter than ahead_angle, so they don't spawn
+## while the arm still thrusts the blade forward.
+@export_range(0.0, 90.0) var ember_angle := 8.0
 ## The flame's length, in blade lengths (grip to tip): past 1 it streams back
 ## past the hand.
 @export_range(0.5, 6.0) var length := 3.2
@@ -41,6 +62,8 @@ var _active := false
 ## Lit during this charge (the blade has pointed ahead).
 var _lit := false
 var _strength := 0.0
+var _embers: SwordEmbers
+var _embers_lit := false
 
 
 func _ready() -> void:
@@ -64,6 +87,15 @@ func _ready() -> void:
 	_flame.material_override = _material
 	_flame.visible = false
 	add_child(_flame)
+	if use_embers:
+		_embers = SwordEmbers.new()
+		_embers.name = &"Embers"
+		_embers.density = ember_density
+		add_child(_embers)
+		# Denser and bigger than the swings' embers: lighter smoke, so it
+		# doesn't pile up into a black band.
+		if _embers.draw_pass_2:
+			(_embers.draw_pass_2.surface_get_material(0) as ShaderMaterial).set_shader_parameter(&"opacity", ember_smoke)
 	# Placed once the sword's skeleton is posed for this frame (read earlier,
 	# the flame would be a frame behind the rushing blade).
 	_skeleton = SwordFx._skeleton_of(_sword)
@@ -76,11 +108,14 @@ func set_active(value: bool) -> void:
 	_active = value
 	if not value:
 		_lit = false
+		_embers_lit = false
 
 
 func _process(delta: float) -> void:
 	if _active and not _lit:
-		_lit = _blade_ahead()
+		_lit = _blade_ahead(ahead_angle)
+	if _active and not _embers_lit:
+		_embers_lit = _blade_ahead(ember_angle)
 	if _lit:
 		_strength = minf(_strength + delta / fade_in, 1.0)
 	else:
@@ -91,6 +126,12 @@ func _process(delta: float) -> void:
 
 ## Lays the flame along the blade as it is now.
 func _place() -> void:
+	if _embers:
+		if _embers_lit and _sword != null:
+			_embers.flow(_sword.global_transform * Vector3(0, tip, 0), ember_spread, ember_slow, ember_size)
+		else:
+			_embers.stop()
+		return
 	var camera := get_viewport().get_camera_3d()
 	_flame.visible = _strength > 0.0 and _sword != null and camera != null
 	if not _flame.visible:
@@ -116,7 +157,7 @@ func _place() -> void:
 ## Whether the blade points within ahead_angle of the way the player faces
 ## (-Z of this node, which turns with the player; level with the ground), so
 ## it doesn't light while the blade still points up or down.
-func _blade_ahead() -> bool:
+func _blade_ahead(angle: float) -> bool:
 	if _sword == null:
 		return false
 	var forward := -global_basis.z
@@ -124,4 +165,4 @@ func _blade_ahead() -> bool:
 	if forward.length_squared() < 1e-6:
 		return false
 	var blade := _sword.global_basis.y.normalized()
-	return blade.dot(forward.normalized()) >= cos(deg_to_rad(ahead_angle))
+	return blade.dot(forward.normalized()) >= cos(deg_to_rad(angle))
