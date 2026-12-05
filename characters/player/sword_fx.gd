@@ -54,6 +54,12 @@ const TEXTURE_SPAN := 0.98
 ## the texture; above 1 it's stretched longer along the trail).
 @export_range(0.5, 2.0) var flame_length := 1.0
 
+## Where the trail's edges are now, instead of the blade's (inner, outer;
+## world space), e.g. along a clean arc of the swing (see SwordArcs): set by
+## PlayerModel. While it returns them, they're recorded each frame (after
+## the owner's _process); while it returns none, the blade is.
+var edges := Callable()
+
 ## One record per frame: [hilt end, tip, time (s)].
 var _records: Array = []
 var _active := false
@@ -82,7 +88,7 @@ func _ready() -> void:
 	# speed of a slam leaves the trail's front a metre short of the blade.
 	_skeleton = _skeleton_of(_sword)
 	if _skeleton:
-		_skeleton.skeleton_updated.connect(_update)
+		_skeleton.skeleton_updated.connect(_on_skeleton_updated)
 	_trail = MeshInstance3D.new()
 	_trail.top_level = true  # World space: the trail stays where the blade was.
 	_trail.mesh = _mesh
@@ -111,7 +117,12 @@ func set_active(value: bool) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	if _skeleton == null:
+	if _skeleton == null or edges.is_valid():
+		_update()
+
+
+func _on_skeleton_updated() -> void:
+	if not edges.is_valid():
 		_update()
 
 
@@ -119,8 +130,12 @@ func _process(delta: float) -> void:
 func _update() -> void:
 	# (At most one record per frame, should the skeleton update twice.)
 	if _active and _sword and (_records.is_empty() or _records[-1][2] < _time):
-		var grip := _sword.global_transform
-		_records.append([grip * Vector3(0, blade_start, 0), grip * Vector3(0, blade_end, 0), _time])
+		var given: PackedVector3Array = edges.call() if edges.is_valid() else PackedVector3Array()
+		if given.size() == 2:
+			_records.append([given[0], given[1], _time])
+		else:
+			var grip := _sword.global_transform
+			_records.append([grip * Vector3(0, blade_start, 0), grip * Vector3(0, blade_end, 0), _time])
 	while not _records.is_empty() and _time - _records[0][2] > trail_lifetime:
 		_records.pop_front()
 	_rebuild()

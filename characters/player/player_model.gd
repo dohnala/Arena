@@ -73,8 +73,7 @@ var special_attacking := false:
 		if value and not special_attacking:
 			_ease_turns_for = ATTACK_TURN_EASE  # Ease into the aim, then follow.
 			_special_time = 0.0
-			_special_swing = 0
-			_last_tip_height = INF
+			_special_landed = false
 		special_attacking = value
 
 ## True while the player charges (set by Player); holds the charge pose.
@@ -125,7 +124,6 @@ const TELEPORT_DISTANCE := 2.0
 @onready var _body: Node3D = $Body
 @onready var _color_ring: MeshInstance3D = $ColorRing
 @onready var _sword_fx: SwordFx = $SwordFx
-@onready var _sword: Node3D = $Body/Armature/GeneralSkeleton/RightHandSocket/Sword
 @onready var _charge_fx: ChargeFx = $ChargeFx
 @onready var _charge_ghosts: ChargeGhosts = $ChargeGhosts
 @onready var _charge_dust: DustPuffs = $ChargeDust
@@ -169,10 +167,14 @@ var _special_rate := 1.0
 var _special_radius := 3.0
 ## How far (m) ahead of the player the landing hit is centred.
 var _special_offset := 1.0
-## The special attack's downswing: 0 not yet, 1 swinging down, 2 landed.
-var _special_swing := 0
-## Height (m) of the sword's tip above the floor last frame.
-var _last_tip_height := INF
+## The special attack's blade has struck the floor (its effects are out).
+var _special_landed := false
+## The special attack's clip (without the library prefix), for SwordArcs.
+var _special_clip := &""
+## The sword trail's arc burning now (SwordArcs; empty: none) and how far
+## into its clip (s of clip time).
+var _arc := {}
+var _arc_time := 0.0
 ## Idle clip names and the one playing, how long it has played and lasts.
 var _idle_clips: PackedStringArray = []
 var _idle_index := 0
@@ -190,6 +192,9 @@ func _ready() -> void:
 	_last_heading = _parent_yaw()
 	_idle_clips = _selector_inputs(&"Locomotion/Idle")
 	_play_idle(randi() % _idle_clips.size())
+	_special_clip = StringName(String(_clip_of(&"Special")).trim_prefix(SWORD_LIBRARY))
+	# The trail follows the swing's clean arc, not the blade itself.
+	_sword_fx.edges = _arc_edges
 
 
 ## Fits the roll to the player's dash: the whole clip plays over `duration`
@@ -366,36 +371,22 @@ func _process(delta: float) -> void:
 	_charge_dust.set_active(charging)
 
 
-## How much earlier (s) than its hit window a swing's flame starts, and how
-## much later it stops: the blade is already moving fast around the window.
-const SWORD_FX_LEAD := 0.05
-const SWORD_FX_LAG := 0.02
-
-## The special (jump) attack's downswing, when the sword trail burns: from
-## the moment the raised blade starts coming down (its tip highest, about
-## 0.78 s of clip time; not before SPECIAL_SWING_FROM, while it's still being
-## raised) until its tip reaches the floor (within SPECIAL_FLOOR, m; about
-## 0.97 s), before it slides aside back to the guard.
-const SPECIAL_SWING_FROM := 0.6
-const SPECIAL_FLOOR := 0.15
 ## Where the impact's dust starts: within this part of the landing hit's
 ## radius around its centre.
 const IMPACT_DUST_AREA := 0.3
-## Where the sword's tip is (m along it from the grip).
-const SWORD_TIP := 1.14
 
-## Burns the sword trail while the current swing is in one of its hit
-## windows (AttackHits), with a little lead and lag, and during the special
-## attack's downswing.
+## Burns the sword trail along the current swing's arc while it's in one of
+## its trail windows (SwordArcs: around each hit, and the special attack's
+## downswing), and sets off the special attack's impact as its downswing
+## ends on the floor.
 func _update_sword_fx(delta: float) -> void:
 	if special_attacking:
 		_special_time += delta * _special_rate
-		# The body's origin is at the feet (the floor).
-		var tip_height := (_sword.global_transform * Vector3(0, SWORD_TIP, 0)).y - _body.global_position.y
-		if _special_swing == 0 and _special_time >= SPECIAL_SWING_FROM and tip_height < _last_tip_height:
-			_special_swing = 1
-		elif _special_swing == 1 and tip_height <= SPECIAL_FLOOR:
-			_special_swing = 2
+		_arc = SwordArcs.burning(_special_clip, _special_time)
+		_arc_time = _special_time
+		var arcs := SwordArcs.arcs_for(_special_clip)
+		if not _special_landed and not arcs.is_empty() and _special_time >= arcs[0].to:
+			_special_landed = true
 			# The blade strikes the floor: crack it around the landing hit,
 			# centred like the hit, ahead of the player (where it's drawn),
 			# and throw sparks and a cloud of dust up out of it.
@@ -405,8 +396,7 @@ func _update_sword_fx(delta: float) -> void:
 			_ground_cracks.burst(impact, _special_radius)
 			_impact_sparks.burst(impact)
 			_impact_dust.burst(impact, _special_radius * IMPACT_DUST_AREA)
-		_last_tip_height = tip_height
-		var burning := _special_swing == 1
+		var burning := not _arc.is_empty()
 		if burning:
 			# Seen from behind or in front, the overhead arc is almost edge-on
 			# to the camera, which the fold limit takes for a very tight turn
@@ -415,19 +405,26 @@ func _update_sword_fx(delta: float) -> void:
 		_sword_fx.set_active(burning)
 		return
 	if not attacking or _swing_clip == &"":
+		_arc = {}
 		_sword_fx.set_active(false)
 		return
 	_swing_time += delta * _swing_rate
-	var lead := SWORD_FX_LEAD * _swing_rate
-	var lag := SWORD_FX_LAG * _swing_rate
-	var burning := false
-	for hit: Array in AttackHits.hits_for(_swing_clip):
-		if _swing_time >= hit[0] - lead and _swing_time <= hit[1] + lag:
-			burning = true
-			break
+	_arc = SwordArcs.burning(_swing_clip, _swing_time)
+	_arc_time = _swing_time
+	var burning := not _arc.is_empty()
 	if burning:
 		_sword_fx.limit_folds = true
 	_sword_fx.set_active(burning)
+
+
+## The trail's inner and outer edge (world) on the arc burning now, where
+## the model is drawn; empty when none burns.
+func _arc_edges() -> PackedVector3Array:
+	if _arc.is_empty():
+		return PackedVector3Array()
+	var place := get_global_transform_interpolated()
+	var edges := SwordArcs.edges(_arc, _arc_time)
+	return PackedVector3Array([place * edges[0], place * edges[1]])
 
 
 func _update_speed(delta: float) -> void:
