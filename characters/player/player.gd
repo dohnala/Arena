@@ -57,20 +57,19 @@ var health := 50.0:
 @export var dash_cooldown: float = 2.0
 
 @export_group("Attack")
-## Playback speed of the sword attack animations. An attack lasts as long as
-## its animation (its length divided by this); meanwhile the player moves only
-## with the attack's own steps. A dash cancels it.
+## How long (s) every sword attack lasts: each animation is sped up or slowed
+## down to fit, whatever its own length. Meanwhile the player moves only with
+## the attack's own steps. A dash cancels it.
 ##
 ## Combo: the first attack is attack_slash_1. Pressing again near the end of
 ## an attack (within combo_input_window of its hit being done) queues the next
 ## one, which starts as soon as that hit is done: attack_slash_2, then a
 ## finisher (see FINISHERS), then the combo starts over. Earlier presses are
 ## ignored.
-@export var attack_speed: float = 1.25
+@export_range(0.2, 3.0, 0.05, "or_greater", "suffix:s") var attack_duration: float = 1.0
 ## During an attack, a press only queues the next attack this close (s) to the
 ## moment the current hit is done; earlier presses are ignored, so clicks made
-## while an attack (like the long three-hit combo) is still swinging don't
-## carry over.
+## while an attack is still swinging don't carry over.
 @export var combo_input_window: float = 0.2
 ## Attacks stop moving the player forward this far (m) from the enemy in their
 ## way (between the two bodies), close enough for the sword to land.
@@ -217,13 +216,11 @@ const COMBO_SECOND := 2
 const COMBO_FINISHER := 3
 const OPENER_CLIP := &"attack_slash_1"
 const SECOND_CLIP := &"attack_slash_2"
-## Finisher clips and how likely each is (relative weights): the long
-## three-hit attack_slash_combo is the rare one.
+## Finisher clips and how likely each is (relative weights).
 const FINISHERS := {
 	&"attack_spin_low": 3,
 	&"attack_spin_high": 3,
 	&"attack_slash_power": 3,
-	&"attack_slash_combo": 1,
 }
 
 
@@ -242,7 +239,7 @@ func _ready() -> void:
 	_attack_strike_ends = model.get_attack_strike_ends()
 	_attack_paths = model.get_attack_root_motions()
 	_attack_yaws = model.get_attack_root_yaws()
-	model.configure_attack(attack_speed)
+	model.configure_attack(attack_duration)
 	_special_length = model.get_special_length()
 	_special_path = model.get_special_root_motion()
 	_special_yaw = model.get_special_root_yaw()
@@ -489,9 +486,14 @@ func _apply_charge_hits(from: Vector3, to: Vector3) -> void:
 
 #region Attack
 
-## How long the current attack lasts: its animation at `attack_speed`.
+## How long the current attack lasts (attack_duration, for every clip).
 func get_attack_duration() -> float:
-	return _attack_lengths[attack_index] / attack_speed
+	return attack_duration
+
+
+## Playback rate of the current attack: its clip stretched to attack_duration.
+func _attack_rate() -> float:
+	return _attack_lengths[attack_index] / attack_duration
 
 
 func can_attack() -> bool:
@@ -520,9 +522,10 @@ func process_attack(delta: float) -> void:
 	# rotation) and otherwise stands still until it ends.
 	var before := attack_elapsed
 	attack_elapsed = min(attack_elapsed + delta, get_attack_duration())
-	_follow_root_motion(_attack_paths[attack_index], _root_clip_time(before, attack_speed), _root_clip_time(attack_elapsed, attack_speed), attack_direction, delta, attack_reach)
-	_follow_root_rotation(_attack_yaws[attack_index], _root_clip_time(attack_elapsed, attack_speed))
-	_apply_attack_hits(_root_clip_time(before, attack_speed), _root_clip_time(attack_elapsed, attack_speed))
+	var rate := _attack_rate()
+	_follow_root_motion(_attack_paths[attack_index], _root_clip_time(before, rate), _root_clip_time(attack_elapsed, rate), attack_direction, delta, attack_reach)
+	_follow_root_rotation(_attack_yaws[attack_index], _root_clip_time(attack_elapsed, rate))
+	_apply_attack_hits(_root_clip_time(before, rate), _root_clip_time(attack_elapsed, rate))
 	if attack_queued and attack_elapsed >= _chain_time():
 		# The hit is done: straight into the next attack.
 		if queued_special:
@@ -556,7 +559,7 @@ func _reach_along(direction: Vector3) -> float:
 ## When (s into the current attack) its hit is done and a queued attack
 ## takes over.
 func _chain_time() -> float:
-	return _attack_strike_ends[attack_index] / attack_speed
+	return _attack_strike_ends[attack_index] / _attack_rate()
 
 
 func _next_combo_step() -> int:

@@ -140,6 +140,8 @@ var _since_dash_end := INF
 ## Attack clip names, in the order of the Attack selector's inputs (the
 ## index Player's simulation picks).
 var _attack_clips: PackedStringArray = []
+## Player's attack_duration (see configure_attack()).
+var _attack_duration := 1.0
 ## attack_count of the attack the model is showing (a new count = new swing).
 var _shown_attack_count := -1
 ## Idle clip names and the one playing, how long it has played and lasts.
@@ -248,10 +250,10 @@ func get_root_motion(clip: StringName) -> PackedVector2Array:
 	return scaled
 
 
-## Plays attacks at `speed` (Player's attack_speed), in step with the
-## simulation.
-func configure_attack(speed: float) -> void:
-	_tree.set(ATTACK_RATE_PARAM, speed)
+## Plays every attack stretched to last `duration` seconds (Player's
+## attack_duration), in step with the simulation.
+func configure_attack(duration: float) -> void:
+	_attack_duration = maxf(duration, 0.01)
 
 
 ## Length (s, at speed 1) of the special attack clip, for Player's
@@ -295,7 +297,9 @@ func set_attack(is_attacking: bool, index: int, count: int) -> void:
 	_shown_attack_count = count
 	if _attack_clips.is_empty():
 		_attack_clips = _selector_inputs(&"Attack")
-	_tree.set(ATTACK_SELECT_PARAM, _attack_clips[posmod(index, _attack_clips.size())])
+	var clip := _attack_clips[posmod(index, _attack_clips.size())]
+	_tree.set(ATTACK_SELECT_PARAM, clip)
+	_tree.set(ATTACK_RATE_PARAM, _tree.get_animation(SWORD_LIBRARY + clip).length / _attack_duration)
 	_ease_turns_for = ATTACK_TURN_EASE  # Ease into the aim, then follow.
 
 
