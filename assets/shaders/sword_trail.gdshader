@@ -23,12 +23,12 @@ uniform float flicker : hint_range(0.0, 0.1) = 0.02;
 // Cools the flame: the texture's green and blue are raised to this power, so
 // only its hottest middle stays yellow and white and the rest turns orange
 // and red (1: the texture's own colours).
-uniform float cooling : hint_range(1.0, 6.0) = 3.2;
+uniform float cooling : hint_range(1.0, 6.0) = 1.0;
 // The sides (towards the long edges) darken and cool like the old end does:
 // how much darker the edges get (0: not at all, 1: black) and how much more
 // they're cooled towards red.
-uniform float side_darken : hint_range(0.0, 1.0) = 0.6;
-uniform float side_cooling : hint_range(0.0, 4.0) = 1.5;
+uniform float side_darken : hint_range(0.0, 1.0) = 0.3;
+uniform float side_cooling : hint_range(0.0, 4.0) = 0.0;
 
 void fragment() {
 	float u = mix(tail, head, UV.x);
