@@ -120,6 +120,7 @@ const TELEPORT_DISTANCE := 2.0
 @onready var _body: Node3D = $Body
 @onready var _color_ring: MeshInstance3D = $ColorRing
 @onready var _sword_fx: SwordFx = $SwordFx
+@onready var _charge_fx: ChargeFx = $ChargeFx
 
 ## Ground speed of the Sprint clip at this model's size (m/s).
 var _sprint_ground_speed := 1.0
@@ -331,6 +332,8 @@ func _process(delta: float) -> void:
 	_update_facing(delta)
 	_update_animation(delta)
 	_update_sword_fx(delta)
+	# The charge burns the sword for as long as it lasts.
+	_charge_fx.set_active(charging)
 
 
 ## How much earlier (s) than its hit window a swing's flame starts, and how

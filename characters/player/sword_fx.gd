@@ -9,6 +9,10 @@ extends Node3D
 ## spins stay round) is drawn with sword_trail.gdshader and fades out after
 ## trail_lifetime. Purely visual: nothing here is simulated or synced; every
 ## machine draws it from the animation it plays. Off on the headless server.
+##
+## Also draws other trails: give it another node to follow (its +Y line from
+## blade_start to blade_end is recorded like the blade) and another texture
+## and shader, e.g. the charge's dust trail behind the feet.
 
 const TRAIL_SHADER := preload("res://assets/shaders/sword_trail.gdshader")
 const TRAIL_TEXTURE := preload("res://assets/vfx/sword_trail.png")
@@ -24,6 +28,11 @@ const BORDER_SHADER := preload("res://assets/shaders/sword_trail_border.gdshader
 @export var blade_end := 1.5
 
 @export_group("Trail")
+## The trail's texture and shader; empty: the sword's flame. The flame's dark
+## border pass (sword_trail_border.gdshader) is added with dark_border.
+@export var texture: Texture2D
+@export var shader: Shader
+@export var dark_border := true
 ## How long (s) a piece of the trail burns before it's gone.
 @export var trail_lifetime := 0.24
 ## Brightness; above 1 the core blooms with the level's glow.
@@ -49,7 +58,7 @@ var _time := 0.0
 var _sword: Node3D
 var _mesh := ImmediateMesh.new()
 var _trail: MeshInstance3D
-## The border pass's material (front_age is set on it every frame).
+## The border pass's material (front_age is set on it every frame), if any.
 var _border: ShaderMaterial
 ## Camera position while the trail is rebuilt (face_camera).
 var _eye := Vector3.ZERO
@@ -70,15 +79,16 @@ func _ready() -> void:
 	_trail.mesh = _mesh
 	_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_trail.extra_cull_margin = 16384.0  # Rebuilt every frame; never cull it.
+	var trail_texture: Texture2D = texture if texture else TRAIL_TEXTURE
 	var material := ShaderMaterial.new()
-	material.shader = TRAIL_SHADER
-	material.set_shader_parameter(&"trail_texture", TRAIL_TEXTURE)
+	material.shader = shader if shader else TRAIL_SHADER
+	material.set_shader_parameter(&"trail_texture", trail_texture)
 	material.set_shader_parameter(&"intensity", trail_intensity)
-	_border = ShaderMaterial.new()
-	var border := _border
-	border.shader = BORDER_SHADER
-	border.set_shader_parameter(&"trail_texture", TRAIL_TEXTURE)
-	material.next_pass = border
+	if dark_border:
+		_border = ShaderMaterial.new()
+		_border.shader = BORDER_SHADER
+		_border.set_shader_parameter(&"trail_texture", trail_texture)
+		material.next_pass = _border
 	_trail.material_override = material
 	add_child(_trail)
 
@@ -115,7 +125,8 @@ func _rebuild() -> void:
 	_front_time = _records[_records.size() - 1][2]
 	# How long ago the front stopped growing, as a part of the lifetime: the
 	# border pass works out each point's freshness as UV.x minus this.
-	_border.set_shader_parameter(&"front_age", (_time - _front_time) / trail_lifetime)
+	if _border:
+		_border.set_shader_parameter(&"front_age", (_time - _front_time) / trail_lifetime)
 	var sections: Array = []
 	var count := _records.size()
 	for i in count - 1:

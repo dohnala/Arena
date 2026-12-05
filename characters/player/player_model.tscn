@@ -8,6 +8,7 @@
 [ext_resource type="AnimationLibrary" path="res://characters/animations/sword_and_shield.res" id="6_sword_lib"]
 [ext_resource type="AnimationNodeStateMachine" path="res://characters/player/player_animation_tree.tres" id="7_tree"]
 [ext_resource type="Script" path="res://characters/player/sword_fx.gd" id="8_sword_fx"]
+[ext_resource type="Script" path="res://characters/player/charge_fx.gd" id="9_charge_fx"]
 
 [sub_resource type="TorusMesh" id="TorusMesh_ring"]
 inner_radius = 0.6
@@ -47,4 +48,8 @@ tree_root = ExtResource("7_tree")
 
 [node name="SwordFx" type="Node3D" parent="."]
 script = ExtResource("8_sword_fx")
+sword_path = NodePath("../Body/Armature/GeneralSkeleton/RightHandSocket/Sword")
+
+[node name="ChargeFx" type="Node3D" parent="."]
+script = ExtResource("9_charge_fx")
 sword_path = NodePath("../Body/Armature/GeneralSkeleton/RightHandSocket/Sword")
