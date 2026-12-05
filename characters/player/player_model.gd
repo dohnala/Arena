@@ -119,6 +119,7 @@ const TELEPORT_DISTANCE := 2.0
 @onready var _tree: AnimationTree = $AnimationTree
 @onready var _body: Node3D = $Body
 @onready var _color_ring: MeshInstance3D = $ColorRing
+@onready var _sword_fx: SwordFx = $SwordFx
 
 ## Ground speed of the Sprint clip at this model's size (m/s).
 var _sprint_ground_speed := 1.0
@@ -144,6 +145,11 @@ var _attack_clips: PackedStringArray = []
 var _attack_duration := 1.0
 ## attack_count of the attack the model is showing (a new count = new swing).
 var _shown_attack_count := -1
+## The swing being shown, for the sword effects: its clip, how far into it
+## (s of clip time) and how fast it plays.
+var _swing_clip := &""
+var _swing_time := 0.0
+var _swing_rate := 1.0
 ## Idle clip names and the one playing, how long it has played and lasts.
 var _idle_clips: PackedStringArray = []
 var _idle_index := 0
@@ -299,8 +305,12 @@ func set_attack(is_attacking: bool, index: int, count: int) -> void:
 		_attack_clips = _selector_inputs(&"Attack")
 	var clip := _attack_clips[posmod(index, _attack_clips.size())]
 	_tree.set(ATTACK_SELECT_PARAM, clip)
-	_tree.set(ATTACK_RATE_PARAM, _tree.get_animation(SWORD_LIBRARY + clip).length / _attack_duration)
+	_swing_rate = _tree.get_animation(SWORD_LIBRARY + clip).length / _attack_duration
+	_tree.set(ATTACK_RATE_PARAM, _swing_rate)
 	_ease_turns_for = ATTACK_TURN_EASE  # Ease into the aim, then follow.
+	_swing_clip = StringName(clip)
+	# The clip starts playing a physics tick later (the tree's switch).
+	_swing_time = -_swing_rate / Engine.physics_ticks_per_second
 
 
 ## Shows the player's color as a ring at the feet (the textured body stays
@@ -320,6 +330,29 @@ func _process(delta: float) -> void:
 	_update_speed(delta)
 	_update_facing(delta)
 	_update_animation(delta)
+	_update_sword_fx(delta)
+
+
+## How much earlier (s) than its hit window a swing's flame starts, and how
+## much later it stops: the blade is already moving fast around the window.
+const SWORD_FX_LEAD := 0.05
+const SWORD_FX_LAG := 0.02
+
+## Burns the sword trail while the current swing is in one of its hit
+## windows (AttackHits), with a little lead and lag.
+func _update_sword_fx(delta: float) -> void:
+	if not attacking or _swing_clip == &"":
+		_sword_fx.set_active(false)
+		return
+	_swing_time += delta * _swing_rate
+	var lead := SWORD_FX_LEAD * _swing_rate
+	var lag := SWORD_FX_LAG * _swing_rate
+	var burning := false
+	for hit: Array in AttackHits.hits_for(_swing_clip):
+		if _swing_time >= hit[0] - lead and _swing_time <= hit[1] + lag:
+			burning = true
+			break
+	_sword_fx.set_active(burning)
 
 
 func _update_speed(delta: float) -> void:
