@@ -231,7 +231,6 @@ const SECOND_CLIP := &"attack_slash_2"
 const FINISHERS := {
 	&"attack_spin_low": 3,
 	&"attack_spin_high": 3,
-	&"attack_slash_power": 3,
 }
 
 
