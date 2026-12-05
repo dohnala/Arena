@@ -15,8 +15,9 @@ const BORDER_SHADER := preload("res://assets/shaders/charge_flame_border.gdshade
 
 ## The sword (its origin is the grip, +Y runs to the tip at 1.14).
 @export var sword_path: NodePath
-## Where the flame's point sits along the sword (just past the tip).
-@export var tip := 1.35
+## Where the flame's point sits along the sword (m from the grip): out ahead
+## of the blade's tip (at 1.14), as a spearhead of fire leading the thrust.
+@export var tip := 1.75
 ## The flame's length, in blade lengths (grip to tip): past 1 it streams back
 ## past the hand.
 @export_range(0.5, 6.0) var length := 3.2
