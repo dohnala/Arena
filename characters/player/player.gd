@@ -61,16 +61,23 @@ var health := 50.0:
 ## down to fit, whatever its own length. Meanwhile the player moves only with
 ## the attack's own steps. A dash cancels it.
 ##
-## Combo: the first attack is attack_slash_1. Pressing again near the end of
-## an attack (within combo_input_window of its hit being done) queues the next
-## one, which starts as soon as that hit is done: attack_slash_2, then a
-## finisher (see FINISHERS), then the combo starts over. Earlier presses are
-## ignored.
+## Combo: the first attack is attack_slash_1. Pressing again late in an
+## attack (from combo_input_window before its hit is done to its end) queues
+## the next one: attack_slash_2, then a finisher (see FINISHERS), then the
+## combo starts over. Earlier presses are ignored. The queued attack starts
+## 1 / attack_speed seconds after the current one started (see attack_speed).
 @export_range(0.2, 3.0, 0.05, "or_greater", "suffix:s") var attack_duration: float = 1.0
 ## During an attack, a press only queues the next attack this close (s) to the
 ## moment the current hit is done; earlier presses are ignored, so clicks made
 ## while an attack is still swinging don't carry over.
 @export var combo_input_window: float = 0.2
+## Primary attacks per second when chaining them (pressing on): a queued
+## attack starts 1 / attack_speed s after the current one started, cutting its
+## animation short if that comes first. Never before the current hit is done
+## (so it always lands), which caps the speed at roughly 3 per second with the
+## current clips, and never later than the animation's end (attack_duration),
+## so below 1 / attack_duration it plays like 1 / attack_duration.
+@export_range(0.1, 10.0, 0.1, "or_greater", "suffix:/s") var attack_speed: float = 1.5
 ## Attacks stop moving the player forward this far (m) from the enemy in their
 ## way (between the two bodies), close enough for the sword to land.
 @export var attack_stop_gap: float = 0.3
@@ -526,8 +533,8 @@ func process_attack(delta: float) -> void:
 	_follow_root_motion(_attack_paths[attack_index], _root_clip_time(before, rate), _root_clip_time(attack_elapsed, rate), attack_direction, delta, attack_reach)
 	_follow_root_rotation(_attack_yaws[attack_index], _root_clip_time(attack_elapsed, rate))
 	_apply_attack_hits(_root_clip_time(before, rate), _root_clip_time(attack_elapsed, rate))
-	if attack_queued and attack_elapsed >= _chain_time():
-		# The hit is done: straight into the next attack.
+	if attack_queued and attack_elapsed >= (_chain_time() if queued_special else _combo_time()):
+		# Straight into the next attack.
 		if queued_special:
 			start_special(queued_aim)
 		else:
@@ -556,10 +563,17 @@ func _reach_along(direction: Vector3) -> float:
 	return AttackTargeting.reach_along(get_tree(), global_position, direction, _body_radius(), attack_stop_gap, attack_path_margin)
 
 
-## When (s into the current attack) its hit is done and a queued attack
-## takes over.
+## When (s into the current attack) its hit is done and a queued special
+## attack takes over (presses count from combo_input_window before it).
 func _chain_time() -> float:
 	return _attack_strike_ends[attack_index] / _attack_rate()
+
+
+## When (s into the current attack) a queued primary attack takes over:
+## 1 / attack_speed after it started, but not before its hit is done nor
+## after it ends.
+func _combo_time() -> float:
+	return clampf(1.0 / attack_speed, _chain_time(), get_attack_duration())
 
 
 func _next_combo_step() -> int:
