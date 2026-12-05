@@ -130,6 +130,7 @@ const TELEPORT_DISTANCE := 2.0
 @onready var _charge_ghosts: ChargeGhosts = $ChargeGhosts
 @onready var _charge_dust: DustPuffs = $ChargeDust
 @onready var _ground_cracks: GroundCracks = $GroundCracks
+@onready var _impact_sparks: ImpactSparks = $ImpactSparks
 
 ## Ground speed of the Sprint clip at this model's size (m/s).
 var _sprint_ground_speed := 1.0
@@ -392,10 +393,13 @@ func _update_sword_fx(delta: float) -> void:
 		elif _special_swing == 1 and tip_height <= SPECIAL_FLOOR:
 			_special_swing = 2
 			# The blade strikes the floor: crack it around the landing hit,
-			# centred like the hit, ahead of the player (where it's drawn).
+			# centred like the hit, ahead of the player (where it's drawn),
+			# and throw sparks up out of it.
 			var ahead := Vector3(special_direction.x, 0.0, special_direction.z).normalized()
 			var centre := get_parent_node_3d().get_global_transform_interpolated().origin + ahead * _special_offset
-			_ground_cracks.burst(Vector3(centre.x, _body.global_position.y, centre.z), _special_radius)
+			var impact := Vector3(centre.x, _body.global_position.y, centre.z)
+			_ground_cracks.burst(impact, _special_radius)
+			_impact_sparks.burst(impact)
 		_last_tip_height = tip_height
 		var burning := _special_swing == 1
 		if burning:
