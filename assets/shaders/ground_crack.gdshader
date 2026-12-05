@@ -11,6 +11,9 @@ shader_type spatial;
 render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
 
 uniform sampler2D crack_texture : source_color, filter_linear_mipmap, repeat_disable;
+// Where the floor is under the quad (white: floor; see GroundCracks): the
+// rest isn't drawn, so the cracks don't hang out over an edge.
+uniform sampler2D floor_mask : hint_default_white, filter_linear, repeat_disable;
 // Brightness of the hot cracks; above 1 they bloom with the level's glow.
 uniform float glow_intensity : hint_range(0.0, 8.0) = 1.6;
 // How bright the rock plates between the cracks are (0: black); they turn
@@ -71,6 +74,8 @@ void fragment() {
 	vec3 rock = tex.rgb * rock_brightness * smoothstep(black_inner, black_outer, dist);
 	// Fades from the rim in: the rim is gone while the middle still shows.
 	float left = clamp(fade * (1.0 + fade_inwards) - dist * fade_inwards, 0.0, 1.0);
+	// Only over the floor (the mask's soft steps, sharpened).
+	left *= smoothstep(0.35, 0.65, texture(floor_mask, UV).r);
 	ALBEDO = (rock * plate_alpha + vec3(0.03, 0.01, 0.0) * char_alpha + glow) * left;
 	ALPHA = (plate_alpha + char_alpha) * left;
 }
