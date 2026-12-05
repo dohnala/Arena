@@ -65,6 +65,8 @@ var dashing := false:
 ## True while the player attacks; set through set_attack().
 var attacking := false
 
+## The way the player leapt in the special attack (set by Player).
+var special_direction := Vector3.FORWARD
 ## True while the player does the special (jump) attack (set by Player).
 var special_attacking := false:
 	set(value):
@@ -127,6 +129,7 @@ const TELEPORT_DISTANCE := 2.0
 @onready var _charge_fx: ChargeFx = $ChargeFx
 @onready var _charge_ghosts: ChargeGhosts = $ChargeGhosts
 @onready var _charge_dust: DustPuffs = $ChargeDust
+@onready var _ground_cracks: GroundCracks = $GroundCracks
 
 ## Ground speed of the Sprint clip at this model's size (m/s).
 var _sprint_ground_speed := 1.0
@@ -160,6 +163,10 @@ var _swing_rate := 1.0
 ## How far into the special attack (s of clip time) and how fast it plays.
 var _special_time := 0.0
 var _special_rate := 1.0
+## Radius (m) of the special attack's landing hit (sizes its ground cracks).
+var _special_radius := 3.0
+## How far (m) ahead of the player the landing hit is centred.
+var _special_offset := 1.0
 ## The special attack's downswing: 0 not yet, 1 swinging down, 2 landed.
 var _special_swing := 0
 ## Height (m) of the sword's tip above the floor last frame.
@@ -299,9 +306,13 @@ func get_special_root_yaw() -> PackedFloat32Array:
 	return get_root_yaw(_clip_of(&"Special"))
 
 
-## Plays the special attack at `speed` (Player's special_attack_speed).
-func configure_special(speed: float) -> void:
+## Plays the special attack at `speed` (Player's special_attack_speed); its
+## landing hit reaches `radius` (m, special_attack_distance) around a point
+## `offset` (m, special_attack_offset) ahead of the player.
+func configure_special(speed: float, radius: float, offset: float) -> void:
 	_special_rate = speed
+	_special_radius = radius
+	_special_offset = offset
 	_tree.set(SPECIAL_RATE_PARAM, speed)
 
 
@@ -380,6 +391,11 @@ func _update_sword_fx(delta: float) -> void:
 			_special_swing = 1
 		elif _special_swing == 1 and tip_height <= SPECIAL_FLOOR:
 			_special_swing = 2
+			# The blade strikes the floor: crack it around the landing hit,
+			# centred like the hit, ahead of the player (where it's drawn).
+			var ahead := Vector3(special_direction.x, 0.0, special_direction.z).normalized()
+			var centre := get_parent_node_3d().get_global_transform_interpolated().origin + ahead * _special_offset
+			_ground_cracks.burst(Vector3(centre.x, _body.global_position.y, centre.z), _special_radius)
 		_last_tip_height = tip_height
 		var burning := _special_swing == 1
 		if burning:

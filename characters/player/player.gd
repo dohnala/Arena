@@ -111,9 +111,12 @@ var health := 50.0:
 ## How far primary attacks reach (m), from the player's centre to the edge of
 ## an enemy's body. Which way each attack sweeps comes from AttackHits.
 @export_range(0.5, 10.0, 0.05, "or_greater", "suffix:m") var primary_attack_distance: float = 2.3
-## Radius (m) of the special attack's landing hit, around the player's centre
-## to the edge of an enemy's body.
+## Radius (m) of the special attack's landing hit, from its centre to the
+## edge of an enemy's body.
 @export_range(0.5, 10.0, 0.05, "or_greater", "suffix:m") var special_attack_distance: float = 3.0
+## How far (m) ahead of the player, the way it leapt, the landing hit is
+## centred (where the sword comes down).
+@export_range(0.0, 5.0, 0.05, "or_greater", "suffix:m") var special_attack_offset: float = 1.0
 
 ## Turns towards the movement direction; holds the model. A getter rather than
 ## @onready because PlayerNetworking (a child) uses it before our _ready.
@@ -184,6 +187,7 @@ var is_special_attacking: bool = false:
 	set(value):
 		is_special_attacking = value
 		if is_node_ready():
+			$Pivot/PlayerModel.special_direction = attack_direction
 			$Pivot/PlayerModel.special_attacking = value
 var special_elapsed: float = 0.0
 ## The queued follow-up (see attack_queued) is the special attack.
@@ -251,7 +255,7 @@ func _ready() -> void:
 	_special_path = model.get_special_root_motion()
 	_special_yaw = model.get_special_root_yaw()
 	_special_strike_end = model.get_special_strike_end()
-	model.configure_special(special_attack_speed)
+	model.configure_special(special_attack_speed, special_attack_distance, special_attack_offset)
 
 
 ## The peer that controls this player (its node name).
@@ -753,11 +757,13 @@ func _apply_attack_hits(from: float, to: float) -> void:
 				_damage(enemy)
 
 
-## The special attack lands: damages every enemy around the player.
+## The special attack lands: damages every enemy around the landing hit's
+## centre, special_attack_offset ahead of the player.
 func _apply_special_hit() -> void:
 	if not multiplayer.is_server():
 		return
-	for enemy in AttackHits.enemies_in_sector(get_tree(), global_position, attack_direction, get_special_attack_distance(), 0.0, 360.0):
+	var centre := global_position + Vector3(attack_direction.x, 0.0, attack_direction.z).normalized() * special_attack_offset
+	for enemy in AttackHits.enemies_in_sector(get_tree(), centre, attack_direction, get_special_attack_distance(), 0.0, 360.0):
 		_damage(enemy)
 
 

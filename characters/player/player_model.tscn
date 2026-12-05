@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://characters/player/charge_fx.gd" id="9_charge_fx"]
 [ext_resource type="Script" path="res://characters/player/charge_ghosts.gd" id="10_charge_ghosts"]
 [ext_resource type="Script" path="res://effects/dust_puffs.gd" id="11_dust_puffs"]
+[ext_resource type="Script" path="res://effects/ground_cracks.gd" id="12_ground_cracks"]
 
 [sub_resource type="TorusMesh" id="TorusMesh_ring"]
 inner_radius = 0.6
@@ -67,3 +68,6 @@ emitting = false
 amount = 32
 lifetime = 0.8
 script = ExtResource("11_dust_puffs")
+
+[node name="GroundCracks" type="Node3D" parent="."]
+script = ExtResource("12_ground_cracks")
