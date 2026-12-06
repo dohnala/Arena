@@ -11,6 +11,11 @@ extends CharacterBody3D
 
 ## Every Player is in this group.
 const GROUP := &"players"
+## Physics layer of players (bit 2), apart from the level's (bit 1), so
+## enemies can keep to the level without bumping into (and being shoved out
+## of) players. Players collide with the level and with each other.
+const PLAYER_LAYER := 1 << 1
+const WORLD_LAYER := 1 << 0
 
 @export var speed = 10
 ## How fast the player speeds up towards `speed`, in m/s². 70 reaches full
@@ -236,6 +241,8 @@ const FINISHERS := {
 
 func _ready() -> void:
 	add_to_group(GROUP)
+	collision_layer = PLAYER_LAYER
+	collision_mask = WORLD_LAYER | PLAYER_LAYER
 	if multiplayer.is_server():
 		health = max_health
 	_apply_color()
@@ -255,6 +262,14 @@ func _ready() -> void:
 	_special_yaw = model.get_special_root_yaw()
 	_special_strike_end = model.get_special_strike_end()
 	model.configure_special(special_attack_speed, special_attack_distance, special_attack_offset)
+
+
+## Server: takes `amount` damage (an enemy's hit). Health stops at 0; nothing
+## happens at 0 yet (no death).
+func take_damage(amount: float) -> void:
+	if amount <= 0.0 or not multiplayer.is_server():
+		return
+	health -= amount
 
 
 ## The peer that controls this player (its node name).

@@ -1,0 +1,48 @@
+[gd_scene format=3 uid="uid://dwmsps5btknxj"]
+
+[ext_resource type="Script" uid="uid://dokqp7hy1rb3v" path="res://enemies/temple_husk/temple_husk.gd" id="1_husk"]
+[ext_resource type="PackedScene" uid="uid://b1akmnlj3rmc6" path="res://enemies/temple_husk/model/temple_husk.glb" id="2_model"]
+[ext_resource type="PackedScene" path="res://ui/enemy_health_bar/enemy_health_bar.tscn" id="3_bar"]
+[ext_resource type="Script" uid="uid://0lkoynlldbhb" path="res://enemies/enemy_attack.gd" id="4_attack"]
+[ext_resource type="AnimationLibrary" path="res://enemies/temple_husk/temple_husk_animations.res" id="5_anims"]
+
+[sub_resource type="Resource" id="Resource_one_hand"]
+resource_name = "one_hand"
+script = ExtResource("4_attack")
+clips = Array[StringName]([&"attack_1", &"attack_2"])
+cooldown = 2.0
+
+[sub_resource type="Resource" id="Resource_two_hand"]
+resource_name = "two_hand"
+script = ExtResource("4_attack")
+clips = Array[StringName]([&"attack_3"])
+damage_min = 5
+damage_max = 8
+cooldown = 4.0
+
+[node name="TempleHusk" type="CharacterBody3D" unique_id=1884877148 groups=["enemies"]]
+script = ExtResource("1_husk")
+aggro_range = 15.0
+leash_range = 30.0
+scream_delay = Vector2(2, 4)
+max_interrupts = 1
+stagger_time = 0.5
+turn_speed = 8.0
+attacks = Array[ExtResource("4_attack")]([SubResource("Resource_one_hand"), SubResource("Resource_two_hand")])
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=360268699]
+
+[node name="Body" parent="." unique_id=478299583 instance=ExtResource("2_model")]
+transform = Transform3D(-2.75, 0, -2.4041265e-07, 0, 2.75, 0, 2.4041265e-07, 0, -2.75, 0, 0, 0)
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="Body" unique_id=1374861199]
+libraries/husk = ExtResource("5_anims")
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="." unique_id=125966686]
+path_desired_distance = 0.6
+target_desired_distance = 0.5
+path_max_distance = 1.5
+height = 2.6
+radius = 0.4
+
+[node name="HealthBar" parent="." unique_id=2137146492 instance=ExtResource("3_bar")]

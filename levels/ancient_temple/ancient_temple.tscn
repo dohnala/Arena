@@ -15,7 +15,8 @@
 [ext_resource type="PackedScene" path="res://levels/ancient_temple/props/banner/banner.tscn" id="14_banner"]
 [ext_resource type="PackedScene" uid="uid://cbam26hy5s8yn" path="res://levels/ancient_temple/props/obstacle_block/obstacle_block.tscn" id="14_y2go8"]
 [ext_resource type="Material" uid="uid://byufng2y682qg" path="res://levels/ancient_temple/materials/abyss_rock_material.tres" id="15_abyss"]
-[ext_resource type="PackedScene" path="res://enemies/dummy/dummy.tscn" id="16_dummy"]
+[ext_resource type="PackedScene" path="res://enemies/temple_husk/temple_husk.tscn" id="17_husk"]
+[ext_resource type="NavigationMesh" path="res://levels/ancient_temple/navigation_mesh.tres" id="18_navmesh"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_j20yj"]
 size = Vector3(32, 2, 32)
@@ -291,75 +292,24 @@ cast_shadow = 0
 mesh = SubResource("BoxMesh_bottom")
 surface_material_override/0 = ExtResource("15_abyss")
 
+[node name="Navigation" type="NavigationRegion3D" parent="."]
+navigation_mesh = ExtResource("18_navmesh")
+
 [node name="Enemies" type="Node3D" parent="."]
 
 [node name="Single" type="Node3D" parent="Enemies"]
 
-[node name="DummySmall" parent="Enemies/Single" instance=ExtResource("16_dummy")]
-transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, -9, 0, 2)
-size = 0
-max_health = 7.0
+[node name="TempleHusk" parent="Enemies/Single" instance=ExtResource("17_husk")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, 0, 4)
 
-[node name="DummyMedium" parent="Enemies/Single" instance=ExtResource("16_dummy")]
-transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 0, 0, -8)
-max_health = 15.0
+[node name="TempleHusk2" parent="Enemies/Single" instance=ExtResource("17_husk")]
+transform = Transform3D(-0.939693, 0, 0.34202, 0, 1, 0, -0.34202, 0, -0.939693, 9, 0, -10)
 
-[node name="DummyBig" parent="Enemies/Single" instance=ExtResource("16_dummy")]
-transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 9, 0, -8)
-size = 2
-max_health = 25.0
+[node name="TempleHusk3" parent="Enemies/Single" instance=ExtResource("17_husk")]
+transform = Transform3D(0.766044, 0, -0.642788, 0, 1, 0, 0.642788, 0, 0.766044, -11, 0, 10)
 
-[node name="SmallPack" type="Node3D" parent="Enemies"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7, 0, 11)
+[node name="TempleHusk4" parent="Enemies/Single" instance=ExtResource("17_husk")]
+transform = Transform3D(-0.984808, 0, -0.173648, 0, 1, 0, 0.173648, 0, -0.984808, 2, 0, 12.5)
 
-[node name="DummySmall1" parent="Enemies/SmallPack" instance=ExtResource("16_dummy")]
-transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 0, 0, 1.6)
-size = 0
-max_health = 5.0
-
-[node name="DummySmall2" parent="Enemies/SmallPack" instance=ExtResource("16_dummy")]
-transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 1.52, 0, 0.49)
-size = 0
-max_health = 8.0
-
-[node name="DummySmall3" parent="Enemies/SmallPack" instance=ExtResource("16_dummy")]
-transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 0.94, 0, -1.29)
-size = 0
-max_health = 6.0
-
-[node name="DummySmall4" parent="Enemies/SmallPack" instance=ExtResource("16_dummy")]
-transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, -0.94, 0, -1.29)
-size = 0
-max_health = 10.0
-
-[node name="DummySmall5" parent="Enemies/SmallPack" instance=ExtResource("16_dummy")]
-transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, -1.52, 0, 0.49)
-size = 0
-max_health = 9.0
-
-[node name="MixedGroup" type="Node3D" parent="Enemies"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0, 11)
-
-[node name="DummyBig" parent="Enemies/MixedGroup" instance=ExtResource("16_dummy")]
-transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 0, 0, 1)
-size = 2
-max_health = 30.0
-
-[node name="DummyMedium1" parent="Enemies/MixedGroup" instance=ExtResource("16_dummy")]
-transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, -2.2, 0, -0.6)
-max_health = 12.0
-
-[node name="DummyMedium2" parent="Enemies/MixedGroup" instance=ExtResource("16_dummy")]
-transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 2.2, 0, -0.6)
-max_health = 18.0
-
-[node name="DummySmall1" parent="Enemies/MixedGroup" instance=ExtResource("16_dummy")]
-transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, -0.9, 0, -1.9)
-size = 0
-max_health = 6.0
-
-[node name="DummySmall2" parent="Enemies/MixedGroup" instance=ExtResource("16_dummy")]
-transform = Transform3D(1, 0, -0, 0, 1, 0, 0, 0, 1, 0.9, 0, -1.9)
-size = 0
-
-max_health = 9.0
+[node name="TempleHusk5" parent="Enemies/Single" instance=ExtResource("17_husk")]
+transform = Transform3D(-1.83697e-16, 0, 1, 0, 1, 0, -1, 0, -1.83697e-16, 13, 0, -1)
