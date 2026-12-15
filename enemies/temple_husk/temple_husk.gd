@@ -31,8 +31,13 @@ extends CharacterBody3D
 ##     then it is unstoppable (hits don't interrupt) until one of its attacks
 ##     lands (reaches its hit moment, whether or not it connects), which
 ##     gives the interrupts back. So players can stop it, but not lock it.
+##     A heavy hit (heavy_impulse) from the front staggers it harder (hit_big,
+##     heavy_stagger_time), also when it isn't attacking or is recovering
+##     from an attack that landed; not during an unstoppable wind-up.
 ## A target that gets further than leash_range is dropped; with no other
 ## player within aggro_range it calms down (no longer enraged) and idles.
+## Debug view (EnemyDebug, F4): tinted yellow in an attack wind-up a hit
+## would interrupt, red while unstoppable, blue while staggered.
 ## The walk and run clips play at the speed it moves, so the feet don't
 ## slide. It finds its way to its target over the level's navigation mesh
 ## (a NavigationRegion3D baked with tools/navigation/bake_navigation.gd), so
@@ -40,8 +45,10 @@ extends CharacterBody3D
 ## it heads straight for the target.
 ##
 ## The server runs it. Clients get its position, facing and clip SYNC_RATE
-## times a second (only the clients of players in the arena, as for health)
-## and smooth between them.
+## times a second (only the clients of players in the arena, as for health),
+## stamped with the server's tick, and show them SYNC_DELAY_TICKS in the
+## past, blending evenly between two (SnapshotInterpolator): no surges as
+## each update lands.
 ##
 ## Model: model/temple_husk.glb (Tripo, from characters/concept_art/
 ## temple_husk.png; humanoid skeleton, like the warrior's). Animations:
@@ -68,18 +75,28 @@ const IDLES: Array[StringName] = [&"idle_1", &"idle_2"]
 const WALK := &"walk"
 const RUN := &"run"
 const SCREAM := &"scream"
+## Stagger clips: a light one (an interrupted attack) and a heavy one (a
+## heavy hit from the front). Both react to a hit from the front.
 const STAGGER := &"hit_small"
+const STAGGER_HEAVY := &"hit_big"
+## Where each clip starts (clip seconds): the reactions skip their idle
+## lead-in and start at the impact (hit_small's recoil starts at 0.28 s,
+## hit_big's at 0.45 s), so they react the moment the hit lands.
+const CLIP_STARTS := {&"hit_small": 0.28, &"hit_big": 0.45}
+## Clips cross-faded in quickly (BLEND_ACTION).
+const ACTIONS: Array[StringName] = [&"scream", &"attack_1", &"attack_2", &"attack_3", &"hit_small", &"hit_big"]
+## A heavy hit counts as from the front within this angle (degrees) either
+## side of where it faces: hit_big only fits those.
+const FRONT_ANGLE := 100.0
 ## Radius (m) of a player's body, for the attack's reach.
 const PLAYER_RADIUS := 0.5
 ## Server → clients updates per second.
 const SYNC_RATE := 20.0
-## How fast clients catch up with the server's position and facing (per
-## second; higher = snappier, lower = smoother).
-const SYNC_SMOOTHING := 14.0
+## How far in the past (server ticks) clients show it, so they always blend
+## between two updates they already have: two updates' worth, plus slack.
+const SYNC_DELAY_TICKS := 7.0
 ## How often (s) it re-plans its path to a target that keeps moving.
 const REPATH_TIME := 0.25
-## A client further off than this (m) jumps instead of catching up.
-const SYNC_SNAP := 3.0
 ## Cross-fade (s) into each kind of clip.
 const BLEND_IDLE := 0.5
 const BLEND_MOVE := 0.3
@@ -117,8 +134,11 @@ signal died
 ## Attacks in a row a player's hits can interrupt (during the wind-up) before
 ## it turns unstoppable until one of its attacks lands.
 @export_range(0, 10, 1) var max_interrupts := 2
-## Seconds an interrupted attack leaves it reeling.
-@export_range(0.0, 3.0, 0.05, "suffix:s") var stagger_time := 0.6
+## Seconds an interrupted attack leaves it reeling (hit_small).
+@export_range(0.0, 3.0, 0.05, "suffix:s") var stagger_time := 0.7
+## Seconds a heavy hit leaves it reeling (hit_big: thrown back a step, then
+## doubled over).
+@export_range(0.0, 3.0, 0.05, "suffix:s") var heavy_stagger_time := 1.1
 @export_group("Movement")
 ## Walking speed (m/s). The walk clip plays faster or slower to match, so its
 ## steps keep up with the ground (it walks 0.46 m/s at its own speed).
@@ -139,6 +159,16 @@ signal died
 @export_range(10.0, 360.0, 1.0, "suffix:°") var attack_arc := 120.0
 ## Its attacks. A random one of those off cooldown is used.
 @export var attacks: Array[EnemyAttack] = []
+@export_group("Hits")
+## Whether hits stagger it: interrupt its attacks (see max_interrupts) and,
+## when heavy, throw it back (hit_big). Off: hits never stop it.
+@export var stagger := true
+## Hits with at least this knockback (kg·m/s, the player's Knockback
+## settings) are heavy: from the front they
+## stagger it (hit_big, heavy_stagger_time) whatever it is doing, except
+## during an attack it can't be interrupted in (see max_interrupts). By
+## default the finisher, the special attack and the charge.
+@export_range(1.0, 5000.0, 5.0, "suffix:kg·m/s") var heavy_impulse := 300.0
 @export_group("")
 
 ## Current health, 0..max_health. Set to max_health when the husk spawns.
@@ -194,10 +224,13 @@ var _walk_clip_speed := 1.0
 var _run_clip_speed := 1.0
 ## Server: seconds until the next update to the clients.
 var _sync_left := 0.0
-## Client: where the server last said it is and faces.
-var _synced_position := Vector3.ZERO
-var _synced_yaw := 0.0
-var _synced := false
+## Client: the server's updates (position, facing, clip, debug tint), shown
+## a little in the past and blended between.
+var _interpolator := SnapshotInterpolator.new()
+## Client: the debug tint the server sent (see debug_tint()).
+var _synced_tint := 0
+## The debug tint on the model now.
+var _shown_tint := EnemyDebug.Tint.NONE
 
 
 func _ready() -> void:
@@ -225,6 +258,7 @@ func _ready() -> void:
 	if not multiplayer.is_server():
 		# Moved every rendered frame from the server's updates.
 		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		_interpolator.delay_ticks = SYNC_DELAY_TICKS
 
 
 func _physics_process(delta: float) -> void:
@@ -237,29 +271,80 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if multiplayer.is_server() or not _synced:
+	if not multiplayer.is_server() and _interpolator.sample(delta):
+		position = _interpolator.position
+		rotation.y = _interpolator.yaw
+		var shown: Array = _interpolator.extra
+		_animation.speed_scale = shown[1]
+		_synced_tint = shown[2]
+		var clip: int = shown[0]
+		if clip >= 0 and clip < CLIPS.size() and _animation.current_animation != _clip(CLIPS[clip]):
+			var name := CLIPS[clip]
+			_start_clip(name, BLEND_IDLE if name in IDLES else BLEND_ACTION if name in ACTIONS else BLEND_MOVE)
+	_show_tint()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	EnemyDebug.handle_input(event, get_viewport())
+
+
+## Its combat state for the debug view (server; see EnemyDebug.Tint).
+func debug_tint() -> EnemyDebug.Tint:
+	if state == State.STAGGER:
+		return EnemyDebug.Tint.STAGGERED
+	if stagger and _interrupts_left <= 0:
+		return EnemyDebug.Tint.UNSTOPPABLE
+	if is_interruptible():
+		return EnemyDebug.Tint.INTERRUPTIBLE
+	return EnemyDebug.Tint.NONE
+
+
+## Tints the model by debug_tint() (the server's, on clients) while the
+## debug view is on.
+func _show_tint() -> void:
+	var tint := EnemyDebug.Tint.NONE
+	if EnemyDebug.enabled:
+		tint = debug_tint() if multiplayer.is_server() else _synced_tint as EnemyDebug.Tint
+	if tint == _shown_tint:
 		return
-	var weight := 1.0 - exp(-SYNC_SMOOTHING * delta)
-	if position.distance_to(_synced_position) > SYNC_SNAP:
-		position = _synced_position
-	else:
-		position = position.lerp(_synced_position, weight)
-	rotation.y = lerp_angle(rotation.y, _synced_yaw, weight)
+	_shown_tint = tint
+	var overlay := EnemyDebug.overlay_for(tint)
+	for mesh: MeshInstance3D in $Body.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_overlay = overlay
 
 
-## Damage the husk takes (never below 0). On the server, a hit during an
-## attack's wind-up may interrupt it (see STAGGER).
-func take_damage(amount: float) -> void:
+## Damage the husk takes (never below 0). `push`: the hit's knockback
+## (direction × impulse, kg·m/s): which way it was hit and how hard (see
+## heavy_impulse). On the server, a hit may stagger it (see STAGGER).
+func take_damage(amount: float, push := Vector3.ZERO) -> void:
 	if amount <= 0.0 or is_dead:
 		return
 	health -= amount
-	if not is_dead and multiplayer.is_server():
-		_try_interrupt()
+	if is_dead or not multiplayer.is_server():
+		return
+	push.y = 0.0
+	var heavy := push.length() >= heavy_impulse
+	if not stagger:
+		return
+	if state == State.ATTACK:
+		_try_interrupt(heavy and _from_front(push))
+	elif heavy and _from_front(push):
+		_stagger(true)
+
+
+## Whether a hit pushing along `push` came from in front of it (within
+## FRONT_ANGLE), i.e. pushes it backwards.
+func _from_front(push: Vector3) -> bool:
+	if push.length_squared() < 0.0001:
+		return false
+	var forward := -global_basis.z
+	forward.y = 0.0
+	return forward.normalized().dot(-push.normalized()) >= cos(deg_to_rad(FRONT_ANGLE))
 
 
 ## Whether a hit now would interrupt it.
 func is_interruptible() -> bool:
-	return state == State.ATTACK and not _attack_landed and _interrupts_left > 0
+	return stagger and state == State.ATTACK and not _attack_landed and _interrupts_left > 0
 
 
 ## Body radius and height (m), for AttackTargeting.
@@ -306,8 +391,8 @@ func _think(delta: float) -> void:
 			_stand()
 			_stagger_left -= delta
 			if _stagger_left <= 0.0:
+				# Straight on from here, like after an attack (no idle first).
 				_set_state(State.IDLE)
-				_start_idle(IDLES.pick_random())
 			return
 	if target == null:
 		_stand()
@@ -412,17 +497,30 @@ func _update_attack() -> void:
 			player.take_damage(attack_used.roll_damage())
 
 
-## A hit during the wind-up of an attack interrupts it, while it has
-## interrupts left.
-func _try_interrupt() -> void:
+## A hit during an attack. In the wind-up it interrupts it while it has
+## interrupts left (`heavy`: a heavy hit from the front, staggering it
+## harder). In the recovery, after the attack landed, only a heavy hit does
+## (without using an interrupt).
+func _try_interrupt(heavy: bool) -> void:
+	if _attack_landed:
+		if heavy:
+			_end_attack()
+			_stagger(true)
+		return
 	if not is_interruptible():
 		return
 	_interrupts_left -= 1
 	_end_attack()
+	_stagger(heavy)
+
+
+## Reels from a hit: hit_small for stagger_time, or (`heavy`) hit_big for
+## heavy_stagger_time, each from its impact (CLIP_STARTS).
+func _stagger(heavy: bool) -> void:
 	_in_reach_time = 0.0
-	_stagger_left = stagger_time
+	_stagger_left = heavy_stagger_time if heavy else stagger_time
 	_set_state(State.STAGGER)
-	_play(STAGGER, 0.08)
+	_play(STAGGER_HEAVY if heavy else STAGGER, 0.08)
 
 
 func _update_idle(delta: float) -> void:
@@ -544,8 +642,16 @@ func _clip_speed(clip: StringName) -> float:
 ## Plays `clip`, cross-fading over `blend` seconds. Clients follow with the
 ## next update, sent right away.
 func _play(clip: StringName, blend: float) -> void:
-	_animation.play(_clip(clip), blend)
+	_start_clip(clip, blend)
 	_sync_left = 0.0
+
+
+## Starts `clip` (from its CLIP_STARTS time, else the start; again from
+## there if it is already playing), cross-fading over `blend` seconds.
+func _start_clip(clip: StringName, blend: float) -> void:
+	_animation.play(_clip(clip), blend)
+	if CLIP_STARTS.has(clip):
+		_animation.seek(CLIP_STARTS[clip], false)
 
 
 ## Server: sends position, facing, clip and its playback speed to the clients
@@ -559,23 +665,18 @@ func _send_state(delta: float) -> void:
 		return
 	_sync_left = 1.0 / SYNC_RATE
 	var clip := CLIPS.find(StringName(String(_animation.current_animation).get_slice("/", 1)))
+	var tick := Engine.get_physics_frames()
+	var tint: int = debug_tint()
 	for player: Player in get_tree().get_nodes_in_group(Player.GROUP):
 		if player.get_peer_id() != multiplayer.get_unique_id():
-			_rpc_state.rpc_id(player.get_peer_id(), position, rotation.y, clip, _animation.speed_scale)
+			_rpc_state.rpc_id(player.get_peer_id(), tick, position, rotation.y, clip, _animation.speed_scale, tint)
 
 
+## The server's state at its physics tick `tick`; shown SYNC_DELAY_TICKS
+## later (see _process()). `tint`: debug_tint(), for the debug view.
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _rpc_state(at: Vector3, yaw: float, clip: int, speed_scale: float) -> void:
-	_synced_position = at
-	_synced_yaw = yaw
-	if not _synced:
-		position = at
-		rotation.y = yaw
-		_synced = true
-	_animation.speed_scale = speed_scale
-	if clip >= 0 and clip < CLIPS.size() and _animation.current_animation != _clip(CLIPS[clip]):
-		var name := CLIPS[clip]
-		_animation.play(_clip(name), BLEND_IDLE if name in IDLES else BLEND_ACTION if name in [SCREAM, STAGGER, &"attack_1", &"attack_2", &"attack_3"] else BLEND_MOVE)
+func _rpc_state(tick: int, at: Vector3, yaw: float, clip: int, speed_scale: float, tint: int) -> void:
+	_interpolator.push(tick, at, yaw, false, false, 0, 0, false, false, [clip, speed_scale, tint])
 
 #endregion
 

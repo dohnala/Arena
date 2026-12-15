@@ -5,6 +5,7 @@ extends CanvasLayer
 ##
 ##   FPS 60 · Ping 12 ms
 ##   Window 1920×1080 · 3D 1920×1080 (100%)
+##   F4  Enemy debug: off
 ##
 ## "Window" is the game window's size in pixels. "3D" is the resolution the 3D
 ## scene is actually rendered at before it's scaled up to the window (Main caps
@@ -24,6 +25,8 @@ const COLOR_DIM := Color(0.75, 0.72, 0.68)
 
 var _label: RichTextLabel
 var _time_to_update := 0.0
+## EnemyDebug.enabled as last shown.
+var _shown_enemy_debug := false
 
 
 func _ready() -> void:
@@ -57,7 +60,8 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	_time_to_update -= delta
-	if _time_to_update <= 0.0:
+	# The enemy debug line follows F4 at once.
+	if _time_to_update <= 0.0 or EnemyDebug.enabled != _shown_enemy_debug:
 		_time_to_update = UPDATE_INTERVAL
 		_refresh()
 
@@ -68,9 +72,11 @@ func _refresh() -> void:
 	var render_scale := viewport.scaling_3d_scale
 	var render := Vector2i(roundi(window.x * render_scale), roundi(window.y * render_scale))
 
-	_label.text = "FPS %d  ·  %s\n[font_size=15][color=#%s]Window %d×%d  ·  3D %d×%d (%d%%)[/color][/font_size]" % [
+	_shown_enemy_debug = EnemyDebug.enabled
+	_label.text = "FPS %d  ·  %s\n[font_size=15][color=#%s]Window %d×%d  ·  3D %d×%d (%d%%)\nF4  Enemy debug: %s[/color][/font_size]" % [
 		Engine.get_frames_per_second(), _ping_text(),
-		COLOR_DIM.to_html(false), window.x, window.y, render.x, render.y, roundi(render_scale * 100.0)]
+		COLOR_DIM.to_html(false), window.x, window.y, render.x, render.y, roundi(render_scale * 100.0),
+		"on" if EnemyDebug.enabled else "off"]
 
 
 func _ping_text() -> String:

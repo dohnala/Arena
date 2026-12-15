@@ -105,8 +105,9 @@ func _ready() -> void:
 		$HealthBar.set_health(health, max_health, false)
 
 
-## Takes `amount` damage (never below 0).
-func take_damage(amount: float) -> void:
+## Takes `amount` damage (never below 0). A dummy doesn't move: `_push` (the
+## hit's knockback) is ignored.
+func take_damage(amount: float, _push := Vector3.ZERO) -> void:
 	if amount <= 0.0 or is_dead:
 		return
 	health -= amount

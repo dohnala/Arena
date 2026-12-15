@@ -123,6 +123,17 @@ var health := 50.0:
 ## centred (where the sword comes down).
 @export_range(0.0, 5.0, 0.05, "or_greater", "suffix:m") var special_attack_offset: float = 1.0
 
+@export_group("Knockback")
+## How hard each kind of hit is (an impulse, kg·m/s), passed to the enemy
+## with the hit's direction: away from the player for sword hits, from the
+## landing for the special attack, mostly along the charge for the charge.
+## Enemies react harder to heavy hits (see TempleHusk.heavy_impulse: 300, so
+## by default the finisher, the special and the charge).
+@export_range(0.0, 2000.0, 5.0, "or_greater", "suffix:kg·m/s") var knockback_slash: float = 150.0
+@export_range(0.0, 2000.0, 5.0, "or_greater", "suffix:kg·m/s") var knockback_finisher: float = 300.0
+@export_range(0.0, 2000.0, 5.0, "or_greater", "suffix:kg·m/s") var knockback_special: float = 350.0
+@export_range(0.0, 2000.0, 5.0, "or_greater", "suffix:kg·m/s") var knockback_charge: float = 500.0
+
 ## Turns towards the movement direction; holds the model. A getter rather than
 ## @onready because PlayerNetworking (a child) uses it before our _ready.
 var pivot: Node3D:
@@ -265,8 +276,8 @@ func _ready() -> void:
 
 
 ## Server: takes `amount` damage (an enemy's hit). Health stops at 0; nothing
-## happens at 0 yet (no death).
-func take_damage(amount: float) -> void:
+## happens at 0 yet (no death). `_push` (the hit's knockback) is not used yet.
+func take_damage(amount: float, _push := Vector3.ZERO) -> void:
 	if amount <= 0.0 or not multiplayer.is_server():
 		return
 	health -= amount
@@ -504,7 +515,11 @@ func _apply_charge_hits(from: Vector3, to: Vector3) -> void:
 		var closest := Geometry3D.get_closest_point_to_segment(at, from, to)
 		if closest.distance_to(at) <= AttackTargeting.radius_of(enemy) + _body_radius() + charge_hit_margin:
 			_charge_hits[enemy] = true
-			_damage(enemy)
+			# Along the charge, and partly aside off its path (parting).
+			var aside := at - closest
+			if aside.length_squared() > 0.0001:
+				aside = aside.normalized() * 0.6
+			_damage(enemy, (charge_direction + aside).normalized() * knockback_charge)
 
 #endregion
 
@@ -766,6 +781,7 @@ func _apply_attack_hits(from: float, to: float) -> void:
 	if not multiplayer.is_server():
 		return
 	var hits := AttackHits.hits_for(StringName(_attack_clips[attack_index]))
+	var knockback := knockback_finisher if combo_step == COMBO_FINISHER else knockback_slash
 	_hit_enemies.resize(hits.size())
 	for i in hits.size():
 		var hit: Array = hits[i]
@@ -774,7 +790,7 @@ func _apply_attack_hits(from: float, to: float) -> void:
 		for enemy in AttackHits.enemies_in_sector(get_tree(), global_position, attack_direction, get_primary_attack_distance(), hit[2], hit[3]):
 			if not _hit_enemies[i].has(enemy):
 				_hit_enemies[i][enemy] = true
-				_damage(enemy)
+				_damage(enemy, _away(global_position, enemy, attack_direction) * knockback)
 
 
 ## The special attack lands: damages every enemy around the landing hit's
@@ -784,11 +800,22 @@ func _apply_special_hit() -> void:
 		return
 	var centre := global_position + Vector3(attack_direction.x, 0.0, attack_direction.z).normalized() * special_attack_offset
 	for enemy in AttackHits.enemies_in_sector(get_tree(), centre, attack_direction, get_special_attack_distance(), 0.0, 360.0):
-		_damage(enemy)
+		_damage(enemy, _away(centre, enemy, attack_direction) * knockback_special)
 
 
-func _damage(enemy: Node3D) -> void:
+## `push`: the hit's knockback (direction × impulse, kg·m/s).
+func _damage(enemy: Node3D, push: Vector3) -> void:
 	if enemy.has_method(&"take_damage"):
-		enemy.take_damage(roll_damage())
+		enemy.take_damage(roll_damage(), push)
+
+
+## Horizontal direction from `from` to `enemy`; `fallback` (flattened) when
+## the enemy stands right on it.
+static func _away(from: Vector3, enemy: Node3D, fallback: Vector3) -> Vector3:
+	var away := enemy.global_position - from
+	away.y = 0.0
+	if away.length_squared() < 0.0001:
+		away = Vector3(fallback.x, 0.0, fallback.z)
+	return away.normalized() if away.length_squared() > 0.0 else Vector3.ZERO
 
 #endregion
