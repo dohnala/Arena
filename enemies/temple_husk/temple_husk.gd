@@ -101,6 +101,12 @@ const REPATH_TIME := 0.25
 const BLEND_IDLE := 0.5
 const BLEND_MOVE := 0.3
 const BLEND_ACTION := 0.2
+## How long (s) a dead husk stays in the tree: its dissolve (BodyDissolve)
+## plays out, embers included, before it is removed (on the server, which
+## removes a spawned husk from the clients too).
+const DEATH_TIME := 2.2
+## How long (s) a spawned husk takes to form once its rift has burned.
+const EMERGE_TIME := 1.4
 
 signal health_changed(health: float, max_health: float)
 ## Health reached 0; the husk is removed at the end of the frame.
@@ -110,6 +116,9 @@ signal died
 ## radius and height standing on the origin.
 @export_range(0.1, 2.0, 0.05, "suffix:m") var radius := 0.4
 @export_range(0.5, 5.0, 0.05, "suffix:m") var height := 2.6
+## Radius (m) of the rune circle it rises out of when spawned (SpawnRift;
+## its closing rings start 1.6 × further out).
+@export_range(0.2, 3.0, 0.05, "suffix:m") var rift_radius := 0.7
 ## Health bar width (px on a 1080p screen) and height above the body (m).
 @export var bar_width := 60.0
 @export var bar_gap := 0.3
@@ -231,6 +240,21 @@ var _interpolator := SnapshotInterpolator.new()
 var _synced_tint := 0
 ## The debug tint on the model now.
 var _shown_tint := EnemyDebug.Tint.NONE
+## Sprays ichor out of its wounds; null on a headless server.
+var _ichor: IchorSpray = null
+
+## Set by EnemySpawner (on every machine) before it enters the tree: it was
+## spawned during the fight, so the server removes it from the clients, and
+## it rises out of a rift (SpawnRift) after `emerge_after` s and forms over
+## EMERGE_TIME before it acts. The server counts emerge_after down (a late
+## joiner gets what is left); below 0: risen.
+var spawned := false
+var emerge_after := -1.0
+## Server, spawned: whether a peer may get its updates yet (it has the husk).
+var hears := Callable()
+## Rising out of its rift: hidden, then forming; it doesn't act or take
+## damage, and attacks and targeting ignore it.
+var _emerging := false
 
 
 func _ready() -> void:
@@ -248,6 +272,9 @@ func _ready() -> void:
 	_cooldowns.resize(attacks.size())
 	_cooldowns.fill(0.0)
 	_interrupts_left = max_interrupts
+	if DisplayServer.get_name() != "headless":
+		_ichor = IchorSpray.new()
+		add_child(_ichor)
 	_animation.animation_finished.connect(_on_animation_finished)
 	_walk_clip_speed = _clip_speed(WALK)
 	_run_clip_speed = _clip_speed(RUN)
@@ -259,10 +286,12 @@ func _ready() -> void:
 		# Moved every rendered frame from the server's updates.
 		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		_interpolator.delay_ticks = SYNC_DELAY_TICKS
+	if spawned and emerge_after >= 0.0:
+		_emerge()
 
 
 func _physics_process(delta: float) -> void:
-	if not multiplayer.is_server() or is_dead:
+	if not multiplayer.is_server() or is_dead or _emerging:
 		return
 	for i in _cooldowns.size():
 		_cooldowns[i] = maxf(_cooldowns[i] - delta, 0.0)
@@ -271,6 +300,10 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if is_dead:
+		return
+	if _emerging and multiplayer.is_server():
+		emerge_after = maxf(emerge_after - delta, 0.0)
 	if not multiplayer.is_server() and _interpolator.sample(delta):
 		position = _interpolator.position
 		rotation.y = _interpolator.yaw
@@ -315,15 +348,22 @@ func _show_tint() -> void:
 
 ## Damage the husk takes (never below 0). `push`: the hit's knockback
 ## (direction × impulse, kg·m/s): which way it was hit and how hard (see
-## heavy_impulse). On the server, a hit may stagger it (see STAGGER).
+## heavy_impulse). On the server, every hit sprays ichor from the wound
+## (IchorSpray, on every machine), and may stagger it (see STAGGER).
 func take_damage(amount: float, push := Vector3.ZERO) -> void:
-	if amount <= 0.0 or is_dead:
-		return
-	health -= amount
-	if is_dead or not multiplayer.is_server():
+	if amount <= 0.0 or is_dead or _emerging:
 		return
 	push.y = 0.0
 	var heavy := push.length() >= heavy_impulse
+	if multiplayer.is_server():
+		# Away from the blow; a hit without a direction comes from the front.
+		var away := push.normalized() if push.length_squared() > 0.0001 else global_basis.z
+		var wound := randf_range(0.45, 0.65) * height
+		_show_wound(away, wound, heavy)
+		_send_wound(away, wound, heavy)
+	health -= amount
+	if is_dead or not multiplayer.is_server():
+		return
 	if not stagger:
 		return
 	if state == State.ATTACK:
@@ -667,9 +707,8 @@ func _send_state(delta: float) -> void:
 	var clip := CLIPS.find(StringName(String(_animation.current_animation).get_slice("/", 1)))
 	var tick := Engine.get_physics_frames()
 	var tint: int = debug_tint()
-	for player: Player in get_tree().get_nodes_in_group(Player.GROUP):
-		if player.get_peer_id() != multiplayer.get_unique_id():
-			_rpc_state.rpc_id(player.get_peer_id(), tick, position, rotation.y, clip, _animation.speed_scale, tint)
+	for peer in _audience():
+		_rpc_state.rpc_id(peer, tick, position, rotation.y, clip, _animation.speed_scale, tint)
 
 
 ## The server's state at its physics tick `tick`; shown SYNC_DELAY_TICKS
@@ -682,25 +721,105 @@ func _rpc_state(tick: int, at: Vector3, yaw: float, clip: int, speed_scale: floa
 
 
 ## Leaves the "enemies" group at once, so attacks and targeting ignore it
-## for the rest of the frame, and is removed. No death effect yet.
+## for the rest of the frame, stops (its AI, collision and animation: it
+## freezes in its last pose) and crumbles into dark ash where it stands
+## (BodyDissolve, ashen), then is removed after DEATH_TIME. Every machine
+## runs this itself: clients when the server's health update reaches 0.
 func _die() -> void:
 	if is_dead:
 		return
 	is_dead = true
 	remove_from_group(AttackTargeting.ENEMY_GROUP)
 	died.emit()
-	queue_free()
+	$CollisionShape3D.set_deferred(&"disabled", true)
+	$HealthBar.hide()
+	_animation.pause()
+	_shown_tint = EnemyDebug.Tint.NONE
+	for mesh: MeshInstance3D in $Body.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_overlay = null
+	var dissolve := BodyDissolve.new()
+	dissolve.ashen = true
+	add_child(dissolve)
+	dissolve.run($Body, height)
+	# A spawned husk is removed from the clients by the server.
+	if multiplayer.is_server() or not spawned:
+		get_tree().create_timer(DEATH_TIME).timeout.connect(queue_free)
+
+
+## Server: the peers to send updates to: the clients of the players in the
+## arena (for a spawned husk, those that have it by now; see `hears`).
+func _audience() -> PackedInt32Array:
+	var peers := PackedInt32Array()
+	for player: Player in get_tree().get_nodes_in_group(Player.GROUP):
+		var peer := player.get_peer_id()
+		if peer != multiplayer.get_unique_id() and (not hears.is_valid() or hears.call(peer)):
+			peers.append(peer)
+	return peers
+
+
+## Spawned: hidden while its rift burns for emerge_after s, then forms from
+## the feet up over EMERGE_TIME, then joins the fight.
+func _emerge() -> void:
+	_emerging = true
+	remove_from_group(AttackTargeting.ENEMY_GROUP)
+	$CollisionShape3D.disabled = true
+	$Body.hide()
+	$HealthBar.hide()
+	# In the world, not on the husk (it outlives the husk if that dies).
+	var rift := SpawnRift.new()
+	rift.radius = rift_radius
+	rift.top_level = true
+	rift.position = global_position
+	get_tree().current_scene.add_child.call_deferred(rift)
+	rift.run.call_deferred(emerge_after, EMERGE_TIME)
+	await get_tree().create_timer(emerge_after).timeout
+	if is_dead:
+		return
+	$Body.show()
+	var dissolve := BodyDissolve.new()
+	dissolve.duration = EMERGE_TIME
+	add_child(dissolve)
+	dissolve.run($Body, height, true)
+	await dissolve.finished
+	# Once its last embers are out.
+	get_tree().create_timer(1.5).timeout.connect(dissolve.queue_free)
+	if is_dead:
+		return
+	_emerging = false
+	emerge_after = -1.0
+	add_to_group(AttackTargeting.ENEMY_GROUP)
+	$CollisionShape3D.disabled = false
+	$HealthBar.show()
 
 
 ## Server: shows the new health on the clients of the players in the arena.
 func _send_health() -> void:
 	if not Network.is_online() or not multiplayer.is_server():
 		return
-	for player: Player in get_tree().get_nodes_in_group(Player.GROUP):
-		if player.get_peer_id() != multiplayer.get_unique_id():
-			_rpc_set_health.rpc_id(player.get_peer_id(), health)
+	for peer in _audience():
+		_rpc_set_health.rpc_id(peer, health)
 
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_set_health(value: float) -> void:
 	health = value
+
+
+## A hit's wound: ichor sprays out of the body's side facing the blow, at
+## `wound` (m) up, flung along `away` (away from the blow).
+func _show_wound(away: Vector3, wound: float, heavy: bool) -> void:
+	if _ichor:
+		_ichor.burst(global_position + Vector3.UP * wound - away * radius * 0.8, away, heavy)
+
+
+## Server: shows a hit's wound on the clients of the players in the arena.
+func _send_wound(away: Vector3, wound: float, heavy: bool) -> void:
+	if not Network.is_online():
+		return
+	for peer in _audience():
+		_rpc_wound.rpc_id(peer, away, wound, heavy)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _rpc_wound(away: Vector3, wound: float, heavy: bool) -> void:
+	_show_wound(away, wound, heavy)
