@@ -17,6 +17,7 @@ References in the repository: `levels/ancient_temple/concept_art/ancient_temple.
 | Stone | Props must match the wall and floor stones in colour and scale |
 | Scale | 1 unit = 1 m. Floor tiles follow the 1 m grid; build walls and floors in whole stones |
 | Characters | The warrior's collision capsule is 2.75 m tall; the husk is 2.6 m |
+| Ravager | Aim for 1.5 times the Warrior's idle mesh height, about 3.7 m including dorsal spikes |
 | Background | Plain near-black. Painted backdrops were removed |
 | Fog | Volumetric fog is off by the owner's choice and doesn't work in the Mobile renderer anyway |
 

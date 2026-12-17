@@ -1,0 +1,389 @@
+class_name EnemyBody
+extends CharacterBody3D
+## Shared humanoid enemy body. Each subclass owns its decisions, attack sequence
+## and death presentation. Only the server moves, chooses targets and hits.
+## Clients interpolate the body and follow its clip, including late joins.
+
+## All enemies use layer 3. Blocking ones also use the player layer.
+const ENEMY_LAYER := 1 << 2
+## The level and other bodies on the default layer.
+const WORLD_LAYER := 1 << 0
+## Radius (m) of a player's body, for the attack's reach.
+const PLAYER_RADIUS := 0.5
+## Server → clients updates per second.
+const SYNC_RATE := 20.0
+## How far in the past (server ticks) clients show it, so they always blend
+## between two updates they already have: two updates' worth, plus slack.
+const SYNC_DELAY_TICKS := 7.0
+## How often (s) it re-plans its path to a target that keeps moving.
+const REPATH_TIME := 0.25
+## Cross-fade (s) into each kind of clip.
+const BLEND_IDLE := 0.5
+const BLEND_MOVE := 0.3
+const BLEND_ACTION := 0.2
+
+signal health_changed(health: float, max_health: float)
+signal died
+
+## Body size (m), for targeting and hits: the attacks reach a body of this
+## radius and height standing on the origin.
+@export_range(0.1, 2.0, 0.05, "suffix:m") var radius := 0.4
+@export_range(0.5, 5.0, 0.05, "suffix:m") var height := 2.6
+## Health bar width (px on a 1080p screen) and height above the body (m).
+@export var bar_width := 60.0
+@export var bar_gap := 0.3
+@export_group("Health")
+## Health the enemy spawns with. Lowering it below the current health lowers
+## the health too.
+@export_range(1.0, 1000.0, 1.0, "or_greater") var max_health := 20.0:
+	set(value):
+		max_health = maxf(value, 1.0)
+		health = health
+@export_group("Behaviour")
+## A player this close (m) gets noticed and chased.
+@export_range(0.5, 50.0, 0.5, "suffix:m") var aggro_range := 10.0
+## A chased player further than this (m) is given up on. Bigger than
+## aggro_range, so it doesn't flicker between chasing and idling at the edge.
+@export_range(0.5, 80.0, 0.5, "suffix:m") var leash_range := 16.0
+## Seconds its target must stay within attack reach before it attacks.
+@export_range(0.0, 3.0, 0.05, "suffix:s") var attack_delay := 0.5
+@export_group("Movement")
+## Run speed (m/s). Match playback to the stride from the animation library.
+@export_range(0.1, 15.0, 0.1, "suffix:m/s") var run_speed := 3.6
+## How fast it turns to face where it goes or attacks (radians per second).
+@export_range(0.5, 20.0, 0.1, "suffix:rad/s") var turn_speed := 4.0
+@export_group("Attack")
+## How far its attacks reach (m), from its centre to the edge of a player's
+## body.
+@export_range(0.1, 5.0, 0.05, "suffix:m") var attack_radius := 1.4
+## Width (degrees) of the cone in front of it that its attacks hit.
+@export_range(10.0, 360.0, 1.0, "suffix:°") var attack_arc := 120.0
+@export_group("")
+
+## Current health, 0..max_health. Set to max_health when the enemy spawns.
+## Setting it updates the health bar and emits health_changed; at 0 the enemy
+## dies. Damage happens on the server, which sends every change to the
+## clients, so they remove the enemy too.
+var health := 20.0:
+	set(value):
+		var previous := health
+		health = clampf(value, 0.0, max_health)
+		if is_node_ready():
+			$HealthBar.set_health(health, max_health)
+			if health != previous:
+				health_changed.emit(health, max_health)
+				_send_health()
+			if health <= 0.0:
+				_die()
+
+var is_dead := false
+## The player it is after (server); null when idle.
+var target: Node3D = null
+@onready var _animation: AnimationPlayer = $Body/AnimationPlayer
+@onready var _skeleton: Skeleton3D = $Body/Armature/GeneralSkeleton
+@onready var _agent: NavigationAgent3D = $NavigationAgent3D
+## Seconds until the path to the target is planned again.
+var _repath_left := 0.0
+## Seconds its target has been within attack reach without a break.
+var _in_reach_time := 0.0
+var _run_clip_speed := 1.0
+## Server: seconds until the next update to the clients.
+var _sync_left := 0.0
+## Client: the server's updates (position, facing, clip, debug tint), shown
+## a little in the past and blended between.
+var _interpolator := SnapshotInterpolator.new()
+## Client: the debug tint the server sent (see debug_tint()).
+var _synced_tint := 0
+## Server, spawned: whether a peer may get its updates yet (it has the enemy).
+var hears := Callable()
+
+var _library: StringName
+var _clips: Array[StringName]
+
+
+func _setup_body(library: StringName, clips: Array[StringName]) -> void:
+	_library = library
+	_clips = clips
+	collision_layer = ENEMY_LAYER
+	collision_mask = WORLD_LAYER | ENEMY_LAYER
+	if blocks_movement():
+		# Player sweeps already test layer 2. Small enemies stay on layer 3 alone.
+		collision_layer |= Player.PLAYER_LAYER
+		collision_mask |= Player.PLAYER_LAYER
+	var shape := CapsuleShape3D.new()
+	shape.radius = radius
+	shape.height = height
+	$CollisionShape3D.shape = shape
+	$CollisionShape3D.position = Vector3(0, height / 2.0, 0)
+	$HealthBar.position = Vector3(0, height + bar_gap, 0)
+	$HealthBar.bar_width = bar_width
+	health = max_health
+	$HealthBar.set_health(health, max_health, false)
+	if not multiplayer.is_server():
+		# Moved every rendered frame from the server's updates.
+		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		_interpolator.delay_ticks = SYNC_DELAY_TICKS
+
+
+func _process(delta: float) -> void:
+	if is_dead:
+		return
+	if not multiplayer.is_server() and _interpolator.sample(delta):
+		position = _interpolator.position
+		rotation.y = _interpolator.yaw
+		var shown: Array = _interpolator.extra
+		_animation.speed_scale = shown[1]
+		_synced_tint = shown[2]
+		var clip: int = shown[0]
+		if clip >= 0 and clip < _clips.size():
+			_follow_clip(_clips[clip], shown[3])
+
+
+func _follow_clip(clip: StringName, phase: float) -> void:
+	# Two quarter turns can follow each other with no idle snapshot
+	# between them. Also restart if we missed the change between actions.
+	var changed := _animation.assigned_animation != _clip(clip)
+	if changed or (not _animation.is_playing() and phase < 0.5):
+		_start_clip(clip, BLEND_ACTION)
+		_animation.seek(phase, true)
+	elif _animation.is_playing():
+		var error := absf(phase - _animation.current_animation_position)
+		if _animation.get_animation(_clip(clip)).loop_mode != Animation.LOOP_NONE:
+			error = minf(error, _animation.current_animation_length - error)
+		if error > 0.35:
+			_animation.seek(phase, true)
+
+
+func debug_tint() -> EnemyDebug.Tint:
+	return EnemyDebug.Tint.NONE
+
+
+## Body radius and height (m), for AttackTargeting.
+func get_radius() -> float:
+	return radius
+
+
+func get_height() -> float:
+	return height
+
+
+func blocks_movement() -> bool:
+	return false
+
+
+## The players its attack reaches now: within attack_radius (to their body's
+## edge) and inside the attack_arc cone ahead.
+func players_in_reach(reach := -1.0, arc := -1.0) -> Array[Node3D]:
+	if reach < 0:
+		reach = attack_radius
+	if arc < 0:
+		arc = attack_arc
+	var result: Array[Node3D] = []
+	for player: Node3D in get_tree().get_nodes_in_group(Player.GROUP):
+		if _in_reach(player, reach, arc):
+			result.append(player)
+	return result
+
+
+func _strike(attack: EnemyAttack, reach := -1.0, arc := -1.0) -> void:
+	if not multiplayer.is_server() or is_dead:
+		return
+	for player in players_in_reach(reach, arc):
+		if player.has_method(&"take_damage"):
+			player.take_damage(attack.roll_damage())
+
+
+## Keep a target to the leash. Only reacquire when it leaves or disconnects.
+func _update_target() -> void:
+	if is_instance_valid(target) and target.is_inside_tree() and _flat_to(target).length() <= leash_range:
+		return
+	target = null
+	_in_reach_time = 0.0
+	_repath_left = 0.0
+	var best_distance := aggro_range
+	for player: Node3D in get_tree().get_nodes_in_group(Player.GROUP):
+		var distance := _flat_to(player).length()
+		if distance <= best_distance:
+			best_distance = distance
+			target = player
+	_target_changed()
+
+
+func _target_changed() -> void:
+	pass
+
+
+## Which way (horizontal, normalised) to go now to reach `node`: along the
+## path over the navigation mesh, planned again every REPATH_TIME; straight
+## at it when there is no usable path.
+func _way_to(node: Node3D, delta: float) -> Vector3:
+	var straight := _flat_to(node).normalized()
+	var map := _agent.get_navigation_map()
+	if not map.is_valid() or NavigationServer3D.map_get_iteration_id(map) == 0:
+		return straight
+	_repath_left -= delta
+	if _repath_left <= 0.0:
+		_repath_left = REPATH_TIME
+		_agent.target_position = node.global_position
+	if _agent.is_navigation_finished():
+		return straight
+	var way := _agent.get_next_path_position() - global_position
+	way.y = 0.0
+	return way.normalized() if way.length_squared() > 0.0004 else straight
+
+
+## Moves along `direction` (horizontal, normalised) at `speed`, turning to it.
+func _go(direction: Vector3, speed: float, delta: float) -> void:
+	velocity.x = direction.x * speed
+	velocity.z = direction.z * speed
+	_fall(delta)
+	move_and_slide()
+	_face(direction, delta)
+
+
+## Stands still (still falling if in the air).
+func _stand() -> void:
+	velocity.x = 0.0
+	velocity.z = 0.0
+	_fall(get_physics_process_delta_time())
+	move_and_slide()
+
+
+func _fall(delta: float) -> void:
+	if is_on_floor():
+		velocity.y = 0.0
+	else:
+		velocity.y -= ProjectSettings.get_setting("physics/3d/default_gravity", 9.8) * delta
+
+
+## Turns towards `direction` (horizontal, normalised) at turn_speed.
+func _face(direction: Vector3, delta: float) -> void:
+	if direction.length_squared() < 0.0001:
+		return
+	rotation.y = rotate_toward(rotation.y, atan2(-direction.x, -direction.z), turn_speed * delta)
+
+
+## Whether `player`'s body is within `reach` (m) of the centre and inside the
+## `arc` (degrees) cone ahead.
+func _in_reach(player: Node3D, reach: float, arc: float) -> bool:
+	var to := _flat_to(player)
+	var distance := to.length()
+	if distance - PLAYER_RADIUS > reach:
+		return false
+	if distance <= PLAYER_RADIUS or arc >= 360.0:
+		return true
+	var forward := -global_basis.z
+	forward.y = 0.0
+	var widen := asin(clampf(PLAYER_RADIUS / distance, 0.0, 1.0))
+	return forward.angle_to(to) <= deg_to_rad(arc) / 2.0 + widen
+
+
+## Horizontal offset from the enemy to `node`.
+func _flat_to(node: Node3D) -> Vector3:
+	var to := node.global_position - global_position
+	to.y = 0.0
+	return to
+
+#region Animation and sync
+
+func _clip(clip: StringName) -> StringName:
+	return StringName("%s/%s" % [_library, clip])
+
+
+## A clip's own ground speed on this body (m/s), from its "root_velocity".
+func _clip_speed(clip: StringName) -> float:
+	var root_velocity: Vector3 = _animation.get_animation(_clip(clip)).get_meta(&"root_velocity", Vector3.ZERO)
+	return maxf(root_velocity.length() * _skeleton.motion_scale * $Body.scale.x, 0.01)
+
+
+## Plays `clip`, cross-fading over `blend` seconds. Clients follow with the
+## next update, sent right away.
+func _play(clip: StringName, blend: float) -> void:
+	_start_clip(clip, blend)
+	_sync_left = 0.0
+
+
+func _start_clip(clip: StringName, blend: float) -> void:
+	_animation.play(_clip(clip), blend)
+
+
+## Server: sends position, facing, clip and its playback speed to the clients
+## of the players in the arena, SYNC_RATE times a second (and right after a
+## clip changes).
+func _send_state(delta: float) -> void:
+	if not Network.is_online():
+		return
+	_sync_left -= delta
+	if _sync_left > 0.0:
+		return
+	_sync_left = 1.0 / SYNC_RATE
+	var clip := _clips.find(StringName(String(_animation.current_animation).get_slice("/", 1)))
+	var tick := Engine.get_physics_frames()
+	var tint: int = debug_tint()
+	for peer in _audience():
+		_rpc_state.rpc_id(peer, tick, position, rotation.y, clip, _animation.speed_scale, tint, _animation.current_animation_position)
+
+
+## The server's state at its physics tick `tick`; shown SYNC_DELAY_TICKS
+## later (see _process()). Phase is in clip seconds for mid-action joins.
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _rpc_state(tick: int, at: Vector3, yaw: float, clip: int, speed_scale: float, tint: int, phase: float) -> void:
+	_interpolator.push(tick, at, yaw, false, false, 0, 0, false, false, [clip, speed_scale, tint, phase])
+
+#endregion
+
+
+func _die() -> void:
+	if is_dead:
+		return
+	is_dead = true
+	remove_from_group(AttackTargeting.ENEMY_GROUP)
+	died.emit()
+	$CollisionShape3D.set_deferred(&"disabled", true)
+	$HealthBar.hide()
+	_play_death()
+
+
+func _play_death() -> void:
+	queue_free()
+
+
+## Server: the peers to send updates to: the clients of the players in the
+## arena (for a spawned enemy, those that have it by now; see `hears`).
+func _audience() -> PackedInt32Array:
+	var peers := PackedInt32Array()
+	for player: Player in get_tree().get_nodes_in_group(Player.GROUP):
+		var peer := player.get_peer_id()
+		if peer != multiplayer.get_unique_id() and (not hears.is_valid() or hears.call(peer)):
+			peers.append(peer)
+	return peers
+
+
+## Server: shows the new health on the clients of the players in the arena.
+func _send_health() -> void:
+	if not Network.is_online() or not multiplayer.is_server():
+		return
+	for peer in _audience():
+		_rpc_set_health.rpc_id(peer, health)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_set_health(value: float) -> void:
+	health = value
+
+
+## Server: shows a joining peer the health it has by now.
+func send_health_to(peer: int) -> void:
+	_rpc_restore_health.rpc_id(peer, health)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_restore_health(value: float) -> void:
+	restore_health(value)
+
+
+## Client: takes over the health it already had when this client joined: no
+## damage trail or flash on the bar.
+func restore_health(value: float) -> void:
+	health = value
+	$HealthBar.set_health(health, max_health, false)

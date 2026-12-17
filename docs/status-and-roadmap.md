@@ -1,6 +1,6 @@
 # Vision, status and roadmap
 
-Snapshot: 2026-12-17, commit `5f277d6` plus the late-join fix, game version 0.2.0 (in development), network protocol 18.
+Development snapshot on 2026-12-17, game version 0.2.0, network protocol 19.
 Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
 ## The game
@@ -44,6 +44,16 @@ Today players can't damage each other, because attacks only look for enemies.
 
 ## Partially implemented
 
+Ravager is in Stage 3 review. It plans two or three swipes with equal probability.
+Swipes blend during the end of the returning step,
+with the same playback speed throughout and three hits in about 3.85 s.
+All jumps wait 2 s after target acquisition by default.
+Jump aim leads retreats by 90% and sideways or approaching movement by 50%.
+Retreating beyond twice swipe reach cancels remaining swings
+and triggers a jump attempt. The temple has one [server-controlled Ravager](gameplay-and-combat.md#ravager),
+with the five husks removed and waves disabled for testing. Run main.tscn offline or use a matching
+protocol 19 client and server. Stages 1 and 2 were approved. VFX and final tuning are pending.
+
 | Feature | What exists | What is missing |
 |---|---|---|
 | Player health | Takes damage, synced, shown in the HUD | Nothing happens at 0: no death, revive, respawn or healing |
@@ -58,7 +68,7 @@ Today players can't damage each other, because attacks only look for enemies.
 
 ## Not implemented
 
-Sound and music, menus and settings, saving, progression, more enemies, bosses, more levels, more characters,
+Sound and music, menus and settings, saving, progression, bosses, more levels, more characters,
 attributes/buffs/debuffs, automated tests, continuous integration.
 
 ## Known bugs
@@ -72,9 +82,9 @@ attributes/buffs/debuffs, automated tests, continuous integration.
 - **Public repository with raw Mixamo files.** On 2026-12-17 the GitHub repository answered unauthenticated requests, and 63 raw Mixamo FBX files are tracked. The project's notes say Mixamo forbids redistributing raw files. The owner must decide; don't rewrite history on your own.
 - **The newest visuals weren't tested online.** Spawn, death and late join passed an online test, but before the ash style, the rune image, the closing rings and the smaller circle. Those were checked in offline renders only.
 - **Attack reach is predicted against moving enemies.** `Player.simulate()` reads enemy positions. A client sees husks about 7 ticks plus latency in the past, so client and server can disagree on where an attack stops, causing a correction. Comments saying enemies are "part of the level" date from the dummies.
-- **Enemy networking is copied, not shared.** `Dummy` and `TempleHusk` each have their own health RPC, and the husk carries its own state sync. A second moving enemy is the moment to extract a base; agree on it first.
+- **Blocking enemies and prediction.** Players can pass under an airborne Ravager. Test for movement corrections when crossing at takeoff or impact under lag.
 - **`EnemySpawner` expects the husk's fields** (`spawned`, `emerge_after`, `hears`, `is_dead`), so another `enemy_scene` needs them too.
-- **Large scripts:** `player.gd` and `temple_husk.gd` are both over 800 lines.
+- **Large scripts:** `player.gd` is over 800 lines.
 - **No automated tests.** Checks are a headless parse, throwaway scripts and playing.
 - **Unused content:** `levels/level_1.tscn`, the grid tile material, the ribbon trail (`SwordFx`, `TrailStyle.RIBBON`) and the flame card (`ChargeFx.use_embers = false`). The last two are kept as alternatives.
 - **`run_server.bat` runs `builds/server/ArenaServer.console.exe`**, the editor's export path. `export_builds.ps1` writes to `builds/<version>/` instead, so the two don't meet.
@@ -83,8 +93,8 @@ attributes/buffs/debuffs, automated tests, continuous integration.
 
 ## Next steps
 
-**The owner has not chosen the next feature.** The Temple Husk plan had five phases (model, animations, AI, hit
-reactions, VFX) and all are done. The owner then asked for a "phase 6", which was never defined.
+**Ravager is the current feature.** Wait for owner approval at each stage. After AI approval
+come impact, post-death dissolve and spawn effects, then combat tuning.
 
 Suggested candidates, none agreed:
 
@@ -92,5 +102,4 @@ Suggested candidates, none agreed:
 2. Sound.
 3. A balancing pass (the F4 debug view exists for it).
 4. Wave progression.
-5. A second enemy type.
-6. The modifier system, built the way [decisions.md](decisions.md#no-godotgas) describes.
+5. The modifier system, built the way [decisions.md](decisions.md#no-godotgas) describes.

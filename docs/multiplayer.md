@@ -57,8 +57,10 @@ A snapshot is `[server tick, last input used] + Player.get_sim_state()`.
 
 ## Enemies
 
-- The server runs AI and physics. Clients only display.
-- Husk updates carry the server tick, position, yaw, clip, speed and debug tint. Clients show them 7 ticks in the past.
+- The server runs enemy AI, movement and damage. Clients use the interpolated Ravager jump
+  clip and phase to suspend player blocking in flight. Each side checks local overlap at
+  impact so a player already underneath can move clear during prediction or simulation.
+- Protocol 19 `EnemyBody` updates carry server tick, position, yaw, clip, speed, debug tint and clip time. Ravager uses the time to join mid-action. Husk retains its own blend and reaction starts. Clients show them 7 ticks in the past.
 - Send updates only to peers that have the arena loaded: those with a `Player` in the tree (`_audience()`).
 - **Placed enemies** are part of the level scene on every machine. Each client plays and removes a dead one itself.
 - **Spawned enemies** come from the spawner and the server removes them. Late joiners get them in their current place.

@@ -1,0 +1,56 @@
+[gd_scene format=3 uid="uid://cmyvi4s44sfec"]
+
+[ext_resource type="PackedScene" uid="uid://ndica5wh1xyd" path="res://enemies/ravager/model/ravager.glb" id="1_model"]
+[ext_resource type="AnimationLibrary" path="res://enemies/ravager/ravager_animations.res" id="2_anims"]
+[ext_resource type="Script" uid="uid://budbru6grqa63" path="res://enemies/ravager/ravager.gd" id="3_ai"]
+[ext_resource type="Script" uid="uid://0lkoynlldbhb" path="res://enemies/enemy_attack.gd" id="4_attack"]
+[ext_resource type="PackedScene" path="res://ui/enemy_health_bar/enemy_health_bar.tscn" id="5_bar"]
+
+[sub_resource type="Resource" id="Resource_swipe"]
+resource_name = "Swipe"
+script = ExtResource("4_attack")
+clips = Array[StringName]([&"attack_swipe_left", &"attack_swipe_right"])
+damage_min = 3
+damage_max = 5
+cooldown = 1.0
+
+[sub_resource type="Resource" id="Resource_jump"]
+resource_name = "Jump"
+script = ExtResource("4_attack")
+clips = Array[StringName]([&"attack_jump"])
+damage_min = 6
+damage_max = 9
+cooldown = 4.0
+
+[node name="Ravager" type="CharacterBody3D" unique_id=56343487 groups=["enemies"]]
+script = ExtResource("3_ai")
+swipe = SubResource("Resource_swipe")
+jump = SubResource("Resource_jump")
+finisher_chance = 0.75
+radius = 1.05
+height = 3.7
+bar_width = 92.0
+max_health = 60.0
+aggro_range = 15.0
+leash_range = 30.0
+attack_delay = 0.25
+run_speed = 5.5
+turn_speed = 8.0
+attack_radius = 2.6
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=544091256]
+
+[node name="Body" parent="." unique_id=653722949 instance=ExtResource("1_model")]
+transform = Transform3D(-6, 0, 0, 0, 6, 0, 0, 0, -6, 0, 0, 0)
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="Body" unique_id=270387250]
+libraries/ravager = ExtResource("2_anims")
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="." unique_id=18519688]
+path_desired_distance = 0.6
+target_desired_distance = 1.8
+path_max_distance = 1.5
+height = 3.7
+radius = 1.05
+
+[node name="HealthBar" parent="." unique_id=200295776 instance=ExtResource("5_bar")]

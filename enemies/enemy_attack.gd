@@ -1,12 +1,12 @@
 class_name EnemyAttack
 extends Resource
 ## One attack an enemy can make (an "ability"): the animations it plays (one
-## picked at random each time), how hard it hits and how often it can be used.
-## Where it reaches is the enemy's (see TempleHusk.attack_radius); when it
+## chosen by the enemy), how hard it hits and how often it can be used.
+## EnemyBody supplies the default reach and arc. When the hit
 ## lands is each clip's "hit_time" metadata.
 
-## Clips (names in the enemy's animation library) this attack plays; one at
-## random per attack.
+## Names in the enemy's animation library. Husk picks at random. Ravager
+## alternates the two swipe clips and has a separate single-clip jump.
 @export var clips: Array[StringName] = []
 ## Damage of a hit: a whole number from damage_min to damage_max.
 @export_range(0, 100, 1, "or_greater") var damage_min := 2

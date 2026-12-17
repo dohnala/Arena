@@ -53,6 +53,13 @@ No script for steps 1–2 is in the repository: they were done with throwaway sc
 | Warrior, rigged | `01a23325-6403-7796-b6a8-094e2f8cc517` |
 | Husk, unrigged | `01a24c96-ddce-79b1-8971-76f8bb9025b9` |
 | Husk, rigged | `01a24c9a-6b9d-70a2-8ac6-bbde0ad44c30` |
+| Ravager, unrigged | `01a28416-d021-76bb-8a6f-dcc0cf1c097c` |
+| Ravager, rigged | `01a28421-cd09-7a15-8fcd-d2e9dbecb083` |
+
+Ravager uses the Mixamo biped rig and the shared humanoid bone map. Its GLB embeds the approved
+dark albedo with the bright fissures preserved. A fresh Tripo export contains the lighter original.
+Keep `enemies/ravager/model/ravager_dark.png` when reconverting. Ravager uses Body scale 6.0
+for about 1.5 times the Warrior's visible idle height. The source mesh is normalized by arm span.
 
 `temple_husk_0.png` was colour-graded by hand (greener). The GLB still contains the ungraded version. Don't replace the PNG
 by extracting it again.
@@ -74,6 +81,7 @@ All humanoids are retargeted to Godot's humanoid skeleton (`%GeneralSkeleton`), 
 |---|---|---|
 | `characters/animations/sword_and_shield.res` | Mixamo sword pack and rolls, plus `attack_charge` authored in code | Warrior |
 | `enemies/temple_husk/temple_husk_animations.res` | Mixamo zombie clips | Husk |
+| `enemies/ravager/ravager_animations.res` | Mixamo mutant clips | Ravager |
 | `addons/Animation Library[Standard]` | Quaternius, CC0, 46 clips | The sword grip pose |
 
 Adding a Mixamo clip:
@@ -82,6 +90,13 @@ Adding a Mixamo clip:
 2. Put it in the `mixamo/` folder and copy a neighbour's import settings: imported as an AnimationLibrary, with the bone map, `fix_silhouette` and `fbx/importer=0`. The zombie clips need `mixamo_bone_map_rig5.tres`.
 3. Add it to the build script's table (`build_sword_library.gd` or `build_husk_library.gd`) and run that script.
 4. Enter measured values in the script, not in the `.res`: wind-up cuts, hit times, strike ends, speeds.
+
+The eight local mutant FBXs in `enemies/animations/mixamo/mutant/` use the standard
+`characters/animations/mixamo_bone_map.tres`. After import, run
+`GODOT --headless --path . --script res://enemies/ravager/tools/build_ravager_library.gd`.
+Keep the full clips. The builder removes horizontal jump travel and subtracts the turn pivot
+from hip rotation and position. The server drives these motions and uses the measured hip apex
+for descent timing. Run is in place with speed measured from both planted toes.
 
 Preview clips in `characters/animations/animation_preview.tscn`. Commands are in [godot-and-ziva.md](godot-and-ziva.md#tools).
 

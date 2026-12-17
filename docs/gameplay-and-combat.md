@@ -99,7 +99,7 @@ If attack clips or wind-ups change, do this in order: rebuild the library, re-me
 
 ### What every enemy must provide
 
-There is no base class. The shared contract is:
+Ravager and Temple Husk inherit `EnemyBody`. Dummy remains independent. The shared contract is:
 
 | Member | Used by |
 |---|---|
@@ -110,7 +110,7 @@ There is no base class. The shared contract is:
 | `restore_health(value)` | Late joiners, for enemies placed in a level |
 | `spawned`, `emerge_after`, `hears`, `send_health_to(peer)` | Only if `EnemySpawner` makes it |
 
-`blocks_movement()` exists on both enemies, but only `Dummy` itself calls it.
+`EnemyBody` checks `blocks_movement()` when assigning collision layers. Ravager blocks players while grounded, Husk does not.
 
 ### Temple Husk
 
@@ -147,9 +147,46 @@ IDLE → player noticed → WALK → after 2–4 s → SCREAM → RUN (until it 
 `enemies/dummy/dummy.tscn`: a capsule in small, medium, big or custom size. Small ones don't block movement. No AI. Useful
 for tests, not placed in any level now.
 
+### Ravager
+
+Run `main.tscn` offline to fight one placed Ravager. The animation preview hotkeys are retired.
+Stage 3 defaults are provisional. Tune the inherited inspector properties and the Swipe and Jump
+`EnemyAttack` resources on `enemies/ravager/ravager.tscn`.
+
+- Idle until a player comes within 15 m, retain the target to 30 m. Run at 5.5 m/s with playback
+  matched to actual ground travel. Pivots over 70 degrees use a 90 degree turn at 3.5x.
+- The 1.05 m radius, 3.7 m high capsule blocks players. Health is 60. No stagger yet.
+- Plan two or three swipes with a 50% chance each. Pick either starting hand and alternate.
+  A retreat can still end the sequence after one swipe.
+  Each deals 3–5 once at frame 40 in a 120 degree sector reaching 2.6 m to the player's edge.
+  All swings and recoveries use `swipe_speed` (1.45x). Check distance at frame 62
+  and overlap the end of the returning step with the opposite clip's first nine
+  frames. Hits are 1.45 s apart and the third lands about 3.85 s after the opener starts.
+  A planned jump after the last swipe uses `chain_delay` (0.35 clip seconds).
+  Beyond `attack_radius * chain_range_multiplier` (5.2 m centre to centre),
+  cancel the remaining swipes and try a jump regardless of the finisher roll. If blocked,
+  out of range or on cooldown, finish recovery and resume pursuit. Completed multi-swipe
+  combos have a 75% chance of chaining a ready jump in melee. Pause 1 s between sequences.
+- Each target acquisition starts `jump_aggro_delay` (2 s by default, 0 disables it).
+  Ravager can run and swipe immediately. All jumps, including finishers, wait for both
+  the delay and any existing jump cooldown to expire.
+- Jump from 6 m away, or closer for a retreating target. The server locks aim at takeoff.
+  It predicts 90% of movement directly away (`retreat_weight`) and 50% of sideways or
+  approaching movement (`prediction_weight`) to limit overshoot on turns. Set both to 1
+  for full prediction. Travel is capped at 14 m, leaving 0.25 m between capsule edges if possible.
+  From takeoff (0.4 clip seconds) until impact, players can walk, roll or charge underneath.
+  Walls and other enemies still stop the capsule. At impact, blocking resumes immediately
+  except for players already inside the capsule. Each can move clear before blocking resumes
+  for them. This exception affects movement only. The slam still hits players in range.
+  After the apex the descent runs at 2x. The impact deals 6–9 to every player within 3 m
+  of the landing (to player edge). The 4 s jump cooldown starts after recovery.
+- At zero health, disable collision and targeting immediately and remove after Die finishes.
+  Stage 4 should start the dissolve there. No Ravager VFX or wave spawning yet.
+
 ### Waves
 
-`EnemySpawner`: first wave after 6 s, then every 18 s, 2 enemies each, at most 8 alive (the five placed husks count).
+`EnemySpawner` is disabled for Ravager review. When enabled the first wave starts after 6 s,
+then every 18 s, 2 enemies each, at most 8 alive including placed enemies.
 Points within 3 m of a player or enemy are skipped. Each enemy shows a rune circle for 1.5 s, then forms over 1.4 s.
 While emerging it can't act, be hit or be targeted.
 
@@ -158,7 +195,7 @@ While emerging it can't act, be hit or be targeted.
 1. Make a folder `enemies/<name>/` with scene, script, `model/` and `tools/`.
 2. Provide the contract above. Use `EnemyAttack` resources for attacks.
 3. Run the AI on the server only and sync as described in [multiplayer.md](multiplayer.md#enemies).
-4. Ask before extracting a shared base class or changing the husk to fit.
+4. Reuse `EnemyBody` for compatible humanoids. Discuss changes to the Husk's behaviour first.
 
 ## Effects
 

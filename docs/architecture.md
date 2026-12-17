@@ -82,8 +82,8 @@ AncientTemple
 ├─ Bottom       the dark rock mass under the floor
 ├─ Navigation   NavigationRegion3D using navigation_mesh.tres
 └─ Enemies
-   ├─ Single    five placed TempleHusks
-   └─ Spawner   EnemySpawner with four Marker3D spawn points
+   ├─ Single    one placed Ravager for Stage 3 testing (temporarily replaces five Temple Husks)
+   └─ Spawner   disabled for review, four Marker3D spawn points retained
 ```
 
 There are no visible walls on the camera's side, so they can't hide the player; invisible ones block the way.
@@ -101,6 +101,13 @@ Player (CharacterBody3D, player.gd)    rules and simulation
 ```
 
 The player's origin is 1 m above its feet. **Enemies stand on their origin.** Keep that in mind for effects and heights.
+
+### Shared enemies
+
+`EnemyBody` extends CharacterBody3D. Both the Ravager and Temple Husk own a capsule,
+NavigationAgent3D, HealthBar and Body with AnimationPlayer and Armature/GeneralSkeleton.
+They share target selection, movement, reach, health, death cleanup and snapshot transport.
+Their own scripts decide attacks, reactions and clip transitions. Ravager is placed only.
 
 ### Temple Husk: `enemies/temple_husk/temple_husk.tscn`
 
@@ -136,7 +143,7 @@ TempleHusk (CharacterBody3D, temple_husk.gd, group "enemies")
 | 3 | `1 << 2` | Enemies: collide with the level and each other |
 
 Players and husks pass through each other on purpose. The layers aren't named in the project settings; the constants are
-in `player.gd` and `temple_husk.gd`.
+in `player.gd` and `enemy_body.gd`. The blocking Ravager uses both layers 2 and 3 and tests all three.
 
 ## Groups
 
