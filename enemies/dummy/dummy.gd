@@ -139,6 +139,13 @@ func _rpc_set_health(value: float) -> void:
 	health = value
 
 
+## Client: takes over the health it already had when this client joined (see
+## EnemySpawner): no damage trail or flash on the bar.
+func restore_health(value: float) -> void:
+	health = value
+	$HealthBar.set_health(health, max_health, false)
+
+
 ## Capsule radius (m) for the current size.
 func get_radius() -> float:
 	return _dimensions().x

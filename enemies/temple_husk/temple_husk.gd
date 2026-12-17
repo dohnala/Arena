@@ -805,6 +805,23 @@ func _rpc_set_health(value: float) -> void:
 	health = value
 
 
+## Server: shows a joining peer the health it has by now.
+func send_health_to(peer: int) -> void:
+	_rpc_restore_health.rpc_id(peer, health)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_restore_health(value: float) -> void:
+	restore_health(value)
+
+
+## Client: takes over the health it already had when this client joined: no
+## damage trail or flash on the bar.
+func restore_health(value: float) -> void:
+	health = value
+	$HealthBar.set_health(health, max_health, false)
+
+
 ## A hit's wound: ichor sprays out of the body's side facing the blow, at
 ## `wound` (m) up, flung along `away` (away from the blow).
 func _show_wound(away: Vector3, wound: float, heavy: bool) -> void:

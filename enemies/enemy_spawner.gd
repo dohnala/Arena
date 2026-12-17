@@ -14,6 +14,10 @@ extends Node3D
 ## enemy reaches only peers whose player is in the arena (their arena is
 ## loaded), late joiners included; its own updates (TempleHusk._audience())
 ## wait a moment more, until the peer surely has it.
+##
+## It also brings a joining player's enemies up to date, the level's own
+## (placed) ones included: their health, and which of them have died. Their
+## own updates only tell what changes from then on.
 
 const HUSK_SCENE := preload("res://enemies/temple_husk/temple_husk.tscn")
 ## How long (ms) after a peer could first get a spawned enemy before that
@@ -161,3 +165,38 @@ func _player_joined(player: Player) -> void:
 	_peers_since[peer] = Time.get_ticks_msec()
 	for enemy in _spawned_root.get_children():
 		enemy.get_node("SpawnSync").update_visibility(peer)
+	_rpc_placed_enemies.rpc_id(peer, _placed_health())
+	# The spawned ones reach the peer first, then their health.
+	await get_tree().create_timer((GRACE_MSEC + 50) / 1000.0).timeout
+	if not _peers_since.has(peer):
+		return
+	for enemy in _spawned_root.get_children():
+		enemy.send_health_to(peer)
+
+
+## The level's own enemies (not spawned here) that are alive.
+func _placed_enemies() -> Array[Node3D]:
+	return AttackTargeting.enemies(get_tree()).filter(
+			func(enemy: Node3D) -> bool: return not _spawned_root.is_ancestor_of(enemy))
+
+
+## Server: the health of each placed enemy alive, by its path from here.
+func _placed_health() -> Dictionary:
+	var result := {}
+	for enemy in _placed_enemies():
+		result[String(get_path_to(enemy))] = enemy.health
+	return result
+
+
+## Server → a joining client: the placed enemies still alive, and their
+## health (see _placed_health()). The client's level starts with all of them
+## unhurt; those that aren't listed died before it joined.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_placed_enemies(health_by_path: Dictionary) -> void:
+	for enemy in _placed_enemies():
+		var path := String(get_path_to(enemy))
+		if health_by_path.has(path):
+			enemy.restore_health(health_by_path[path])
+		else:
+			enemy.remove_from_group(AttackTargeting.ENEMY_GROUP)
+			enemy.queue_free()
