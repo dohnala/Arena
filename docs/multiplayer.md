@@ -1,0 +1,98 @@
+# Multiplayer
+
+Implemented: client plus dedicated server, up to 3 players. There is no listen server and no peer-to-peer play.
+
+## Authority
+
+| Thing | Who decides | How others learn it |
+|---|---|---|
+| Player movement, attacks, cooldowns | Server; the owner's client predicts | `snapshot` through `ServerSync`, every network frame |
+| Player input | The owning client | `_rpc_receive_inputs`, unreliable, newest 8 inputs each time |
+| Player health, colour | Server | `ServerSync` |
+| Damage rolls and hits | Server only | Changed health |
+| Enemy AI, movement, attacks | Server only | `_rpc_state`, 20 per second, unreliable |
+| Enemy health and death | Server | `_rpc_set_health`, reliable; on joining, `_rpc_placed_enemies` and `_rpc_restore_health` |
+| Wound effects | Server | `_rpc_wound`, unreliable |
+| Which enemies spawn, where | Server | `MultiplayerSpawner` inside `EnemySpawner` |
+| Lobby membership | Server (`LobbyServer`) | Reliable RPCs on `/root/Network/Lobby` |
+| Camera, HUD, effects, animation | Each machine itself | Not sent |
+
+**Clients send only input and lobby requests.** A client never reports a hit, a position or health.
+
+## Layers
+
+```
+game code (PlayerSpawner, PlayerNetworking, enemies)
+Network autoload + LobbyService      state, signals, lobbies
+NetworkTransport                     creates the MultiplayerPeer
+ENetTransport                        the only implementation today
+```
+
+Game and UI code listen to `Network` signals and never touch the peer. A Steam version is meant to add a `SteamTransport`
+and a `SteamLobbyService` without changing game code. Neither exists yet.
+
+## Player networking
+
+`PlayerNetworking` takes one role per machine:
+
+| Role | Where | What it does |
+|---|---|---|
+| `SERVER` | Server, or offline | Takes one queued input per tick, simulates, publishes a snapshot. Missing input repeats the last direction without buttons |
+| `PREDICTED` | The owner's client | Simulates at once, sends inputs. On a snapshot: set the server's state, replay unused inputs, fade the difference out on `Pivot` (over 2 m it jumps) |
+| `INTERPOLATED` | Other clients | Shows snapshots 6 ticks in the past, blended |
+
+A snapshot is `[server tick, last input used] + Player.get_sim_state()`.
+
+### Changing the player simulation
+
+`simulate()` runs several times for the same tick during a replay. Therefore:
+
+1. **Deterministic:** no `randf()`, clock, timer, tween, `await`, device input or camera inside it. Random choices are hashed from synced values, like the finisher.
+2. **All state in the snapshot:** every variable that affects later ticks goes into `get_sim_state()` and `set_sim_state()`.
+3. **Append new fields at the end.** `PlayerNetworking._apply_snapshot()` reads fields by index, two further along than in the state. If other players must see the new field, also extend `SnapshotInterpolator`.
+4. **Side effects only where they are safe:** damage sits behind `multiplayer.is_server()`. Effects start from `PlayerModel`, which ignores replayed attack counts.
+5. **Count down in ticks with `delta`**, like `dash_cooldown_left`.
+6. New buttons need a `BUTTON_*` bit, the history and queue dictionaries, and the rule that keeps a press from a dropped input.
+7. Clean every value from the network on the server, as `_clean_direction()` does.
+
+## Enemies
+
+- The server runs AI and physics. Clients only display.
+- Husk updates carry the server tick, position, yaw, clip, speed and debug tint. Clients show them 7 ticks in the past.
+- Send updates only to peers that have the arena loaded: those with a `Player` in the tree (`_audience()`).
+- **Placed enemies** are part of the level scene on every machine. Each client plays and removes a dead one itself.
+- **Spawned enemies** come from the spawner and the server removes them. Late joiners get them in their current place.
+- `hears` delays updates by 400 ms after a peer could first have the enemy, so no RPC arrives before its node does.
+- **Late joiners catch up through `EnemySpawner`.** When a player joins, it sends the health of every living placed enemy; the client removes those not listed, because they died earlier. Spawned enemies send their health once the peer has them (`send_health_to()`). `restore_health()` applies it without a damage animation.
+
+## Joining and leaving
+
+1. The client connects. Godot's authentication step compares game version **and** protocol version; a mismatch or a full server is refused with a reason.
+2. The client lists lobbies, then creates or joins one, and loads `main.tscn`.
+3. Its `PlayerSpawner` sends `_rpc_client_ready`. Only then does the server spawn its player and make others visible to it.
+4. On leaving, the server removes the player everywhere. A silent peer counts as gone after 3–8 s.
+5. A client that loses the connection returns to the connection screen and tries again: up to 5 attempts with growing delays.
+
+Spawned objects use a visibility filter so nothing is sent to a client whose arena isn't loaded. Keep that for anything new.
+
+## Versions
+
+- Game version: `application/config/version`. Raise it for each shared release.
+- **`GameInfo.PROTOCOL_VERSION`: raise it whenever an RPC signature, the snapshot, the input packet or synced properties change**, or when a changed rule would make old clients predict wrongly.
+- A "Version mismatch" that shows equal game versions means an old server is still running.
+
+## Configuration
+
+- Settings: `arena/network/server_address`, `server_port`, `max_players`.
+- Launch options: `--server`, `--address=`, `--port=`, `--max-players=`, `--fake-lag=<ms>` (client, round trip).
+- Release exports use the address in `network_local.cfg`. That file is git-ignored: **never print, commit or document its contents.**
+
+## Testing
+
+Offline play is the server role, so it hides prediction, sync and late-join problems. For anything networked, also run a
+server and two clients, with the second joining late and once with `--fake-lag=100`.
+Commands: [godot-and-ziva.md](godot-and-ziva.md#running).
+
+## Limits
+
+No encryption, accounts or cheat detection beyond server authority. One server process hosts one match.
