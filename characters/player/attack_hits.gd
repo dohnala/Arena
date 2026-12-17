@@ -9,9 +9,8 @@ class_name AttackHits
 ## left), out to the attack distance (Player.get_primary_attack_distance()).
 ## An arc of 360 or more is a full circle.
 ##
-## Each hit damages an enemy at most once, but an enemy can take several hits
-## of one attack (the three-hit attack_slash_combo). Enemies that step into
-## the sector while the window is open are hit too.
+## Each hit damages an enemy at most once. Enemies that step into the sector
+## while the window is open are hit too.
 ##
 ## The times and arcs were measured from the sword tip in each clip (when it
 ## swings fast and which way it sweeps); re-measure them if the clips or their
@@ -29,14 +28,6 @@ const HITS := {
 	# Spins: the blade goes all the way round.
 	&"attack_spin_low": [[0.13, 0.65, 0.0, 360.0]],
 	&"attack_spin_high": [[0.07, 0.43, 0.0, 360.0]],
-	# Overhead slam straight ahead.
-	&"attack_slash_power": [[0.80, 0.95, -35.0, 35.0]],
-	# Three hits: right-to-left, left-to-right, overhead slam.
-	&"attack_slash_combo": [
-		[0.20, 0.47, -85.0, 110.0],
-		[0.73, 0.97, -80.0, 80.0],
-		[1.97, 2.10, -35.0, 35.0],
-	],
 }
 
 ## Clip time (s) at which the special (jump) attack lands and hits everything

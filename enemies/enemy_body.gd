@@ -3,6 +3,9 @@ extends CharacterBody3D
 ## Shared humanoid enemy body. Each subclass owns its decisions, attack sequence
 ## and death presentation. Only the server moves, chooses targets and hits.
 ## Clients interpolate the body and follow its clip, including late joins.
+## A single wound event lets each enemy render its own response to a hit.
+## Enemies can hold their pose or keep animating during the shared ash dissolve.
+## Dead players remain network viewers but are excluded from aggro and strikes.
 
 ## All enemies use layer 3. Blocking ones also use the player layer.
 const ENEMY_LAYER := 1 << 2
@@ -21,6 +24,8 @@ const REPATH_TIME := 0.25
 const BLEND_IDLE := 0.5
 const BLEND_MOVE := 0.3
 const BLEND_ACTION := 0.2
+## Seconds to retain the body from the start of the dissolve, including drifting ash.
+const DEATH_TIME := 2.2
 
 signal health_changed(health: float, max_health: float)
 signal died
@@ -58,6 +63,9 @@ signal died
 @export_range(0.1, 5.0, 0.05, "suffix:m") var attack_radius := 1.4
 ## Width (degrees) of the cone in front of it that its attacks hit.
 @export_range(10.0, 360.0, 1.0, "suffix:°") var attack_arc := 120.0
+@export_group("Hits")
+## Impulse threshold for heavy wound effects and the Husk's heavy stagger.
+@export_range(1.0, 5000.0, 5.0, "suffix:kg·m/s") var heavy_impulse := 300.0
 @export_group("")
 
 ## Current health, 0..max_health. Set to max_health when the enemy spawns.
@@ -77,8 +85,10 @@ var health := 20.0:
 				_die()
 
 var is_dead := false
+## EnemySpawner owns removal of spawned enemies on the clients.
+var spawned := false
 ## The player it is after (server); null when idle.
-var target: Node3D = null
+var target: Player = null
 @onready var _animation: AnimationPlayer = $Body/AnimationPlayer
 @onready var _skeleton: Skeleton3D = $Body/Armature/GeneralSkeleton
 @onready var _agent: NavigationAgent3D = $NavigationAgent3D
@@ -179,8 +189,8 @@ func players_in_reach(reach := -1.0, arc := -1.0) -> Array[Node3D]:
 	if arc < 0:
 		arc = attack_arc
 	var result: Array[Node3D] = []
-	for player: Node3D in get_tree().get_nodes_in_group(Player.GROUP):
-		if _in_reach(player, reach, arc):
+	for player: Player in get_tree().get_nodes_in_group(Player.GROUP):
+		if not player.is_dead and _in_reach(player, reach, arc):
 			result.append(player)
 	return result
 
@@ -195,13 +205,15 @@ func _strike(attack: EnemyAttack, reach := -1.0, arc := -1.0) -> void:
 
 ## Keep a target to the leash. Only reacquire when it leaves or disconnects.
 func _update_target() -> void:
-	if is_instance_valid(target) and target.is_inside_tree() and _flat_to(target).length() <= leash_range:
+	if is_instance_valid(target) and target.is_inside_tree() and not target.is_dead and _flat_to(target).length() <= leash_range:
 		return
 	target = null
 	_in_reach_time = 0.0
 	_repath_left = 0.0
 	var best_distance := aggro_range
-	for player: Node3D in get_tree().get_nodes_in_group(Player.GROUP):
+	for player: Player in get_tree().get_nodes_in_group(Player.GROUP):
+		if player.is_dead:
+			continue
 		var distance := _flat_to(player).length()
 		if distance <= best_distance:
 			best_distance = distance
@@ -333,6 +345,26 @@ func _rpc_state(tick: int, at: Vector3, yaw: float, clip: int, speed_scale: floa
 #endregion
 
 
+## Server: one visual event per hit. Send direction in the body's frame so
+## the wound follows the interpolated facing. Sweep is zero for a blunt hit.
+func _wound(away: Vector3, level: float, heavy: bool, sweep := 0) -> void:
+	_show_wound(away, level, heavy, sweep)
+	if Network.is_online():
+		var local_away := global_basis.inverse() * away
+		for peer in _audience():
+			_rpc_wound.rpc_id(peer, local_away, level, heavy, sweep)
+
+
+# Unlike a movement snapshot, a later update can't replace a missed wound.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_wound(local_away: Vector3, level: float, heavy: bool, sweep: int) -> void:
+	_show_wound(global_basis * local_away, level, heavy, sweep)
+
+
+func _show_wound(_away: Vector3, _level: float, _heavy: bool, _sweep: int) -> void:
+	pass
+
+
 func _die() -> void:
 	if is_dead:
 		return
@@ -345,7 +377,25 @@ func _die() -> void:
 
 
 func _play_death() -> void:
-	queue_free()
+	_animation.pause()
+	_dissolve_death(height)
+
+
+## The particle box is local to the enemy, in metres. Leave time for both
+## the ash and any remaining death animation before removing the body.
+func _dissolve_death(body_height: float, centre := Vector3.ZERO, spread := Vector2(0.25, 0.25)) -> void:
+	if DisplayServer.get_name() != "headless":
+		var dissolve := BodyDissolve.new()
+		dissolve.ashen = true
+		dissolve.position = centre
+		dissolve.emission_extents = spread
+		add_child(dissolve)
+		dissolve.run($Body, body_height)
+	if multiplayer.is_server() or not spawned:
+		var lifetime := DEATH_TIME
+		if _animation.is_playing():
+			lifetime = maxf(lifetime, _animation.current_animation_length - _animation.current_animation_position)
+		get_tree().create_timer(lifetime).timeout.connect(queue_free)
 
 
 ## Server: the peers to send updates to: the clients of the players in the

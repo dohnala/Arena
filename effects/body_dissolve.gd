@@ -9,6 +9,7 @@ extends Node3D
 ## black flakes of ash that fall and a dark dust that drifts up. Emits `finished` at the end (appearing, the body
 ## gets its own materials back). Purely visual: on the headless server it
 ## finishes at once.
+## The emitter footprint follows the final pose, standing or prone.
 
 signal finished
 
@@ -16,6 +17,8 @@ const SHADER := preload("res://assets/shaders/body_dissolve.gdshader")
 
 ## How long (s) the burn takes.
 @export var duration := 1.4
+## Half-size of the particle source along local X and Z (m).
+@export var emission_extents := Vector2(0.25, 0.25)
 ## Colour (HDR: above 1 glows) of the burning edge and the embers.
 @export var edge_color := Color(1.0, 0.42, 0.08)
 ## Embers and ash flakes released over the whole burn.
@@ -138,7 +141,7 @@ func _particles(count: int, draw: Mesh, ramp: Texture2D, speed: Vector2, lift: V
 	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var process := ParticleProcessMaterial.new()
 	process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	process.emission_box_extents = Vector3(0.25, 0.1, 0.25)
+	process.emission_box_extents = Vector3(emission_extents.x, 0.1, emission_extents.y)
 	process.direction = Vector3.UP
 	process.spread = spread
 	process.initial_velocity_min = speed.x

@@ -7,6 +7,7 @@ extends CanvasLayer
 ## Cooldowns: the icon is greyed out and dark (ability_icon.gdshader) with the
 ## seconds left in the middle; the icon flashes when it's ready again. Pressing an ability gives
 ## its slot a small bounce, or a shake while it's still on cooldown.
+## Death stops press feedback but leaves tooltip inspection available.
 ##
 ## Tooltips (AbilityTooltip): hovering an ability with the mouse shows its
 ## tooltip above it. On a gamepad, ability_info (the touchpad) opens the
@@ -147,6 +148,8 @@ func _input(event: InputEvent) -> void:
 			_inspected = posmod(_inspected - 1, _slots.size())
 		elif event.button_index == JOY_BUTTON_DPAD_RIGHT:
 			_inspected = posmod(_inspected + 1, _slots.size())
+	if not is_instance_valid(_player) or _player.is_dead:
+		return
 	for slot in _slots:
 		if event.is_action_pressed(slot.action):
 			slot.pressed()
@@ -157,6 +160,8 @@ func _process(_delta: float) -> void:
 		return
 	for slot in _slots:
 		slot.update_cooldown(_player)
+		if _player.is_dead:
+			slot.cancel_press()
 	var screen := get_viewport().get_visible_rect().size
 	_root.scale = Vector2.ONE * hud_scale
 	_root.position = Vector2((screen.x - _root.size.x * hud_scale) / 2,
@@ -364,9 +369,15 @@ class Slot extends Control:
 		return _was_cooling
 
 	## The ability's button was pressed: a bounce, or a shake when it's not ready.
-	func pressed() -> void:
+	func cancel_press() -> void:
 		if _tween:
 			_tween.kill()
+			_tween = null
+			scale = Vector2.ONE
+			rotation = 0.0
+
+	func pressed() -> void:
+		cancel_press()
 		scale = Vector2.ONE
 		rotation = 0.0
 		_tween = create_tween()

@@ -5,8 +5,12 @@ extends EnemyBody
 ## opening stance. Every swing and recovery uses swipe_speed.
 ## A retreat can replace a follow-up swipe with a jump after the aggro delay.
 ## A jump leads a retreat more than a sidestep and locks at takeoff.
+## Warn players of the locked impact area until the slam hits or is cancelled.
 ## The ground capsule passes over players in flight, but still stops at walls.
 ## Clients use the synchronized jump phase for local movement collision.
+## A heartbeat adds light over a steady ember glow on a separate pass for dissolves.
+## Hits shed sparks and stone. Ground Slam cuts downwards, primary hits across.
+## Start the ash dissolve halfway through Die while the body settles.
 
 enum State { IDLE, RUN, TURN, SWIPE, JUMP, DEAD }
 const CLIPS: Array[StringName] = [
@@ -14,6 +18,8 @@ const CLIPS: Array[StringName] = [
 	&"attack_swipe_left", &"attack_swipe_right", &"attack_jump", &"die",
 ]
 const TAKEOFF := 0.4 # Clip seconds, after the crouch.
+## Wound sweep values ±1 are horizontal, 0 is a blunt hit.
+const DOWNSTROKE := 2
 ## Start as the lunging foot steps back. The next clip holds its stance
 ## for nine frames, giving the foot time to settle before the new step.
 const SWIPE_BLEND_START := 62.0 / 30.0
@@ -53,6 +59,23 @@ const STANCE_BLEND := 9.0 / 30.0
 @export_range(0.0, 1.0, 0.05) var prediction_weight := 0.5
 ## Fraction along the line directly away from us, to keep closing the gap.
 @export_range(0.0, 1.0, 0.05) var retreat_weight := 0.9
+@export_group("Fissures")
+## Resting emission between beats (HDR).
+@export_range(0.0, 10.0, 0.1) var ember_energy := 1.5
+## Extra emission at the peak of each beat. Set to zero for a steady glow.
+@export_range(0.0, 15.0, 0.1) var pulse_energy := 3.5
+## Seconds between heartbeats.
+@export_range(0.5, 6.0, 0.1, "suffix:s") var pulse_period := 2.4
+@export_group("Sword cuts")
+## Seconds from first contact until the cut cools completely.
+@export_range(0.2, 3.0, 0.05, "suffix:s") var cut_duration := 0.85
+## Full length across the body and width of the glowing centre.
+@export_range(0.3, 3.0, 0.05, "suffix:m") var cut_length := 1.65
+@export_range(0.01, 0.2, 0.005, "suffix:m") var cut_width := 0.065
+@export_group("Impact")
+## Counts for a heavy strike. Light hits shed about half as much.
+@export_range(0, 80) var spark_count := 32
+@export_range(0, 20) var chip_count := 10
 
 var state := State.IDLE
 var _combo_left := 0.0
@@ -64,18 +87,78 @@ var _landed := false
 var _turn_start := 0.0
 var _takeoff_position := Vector3.ZERO
 var _flight := Vector3.ZERO
+var _warning: LandingWarning
+var _warning_point := Vector3.ZERO
+var _warned_peers := PackedInt32Array()
 var _launched := false
 var _action: Animation
+var _dissolving := false
 var _airborne := false
 var _underfoot: Array[Player] = []
+var _cuts: MoltenCuts
 
 
 func _ready() -> void:
 	_setup_body(&"ravager", CLIPS)
+	if DisplayServer.get_name() != "headless":
+		_setup_fissures()
+		_warning = LandingWarning.new()
+		add_child(_warning)
 	_run_clip_speed = _clip_speed(&"run")
 	_animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
 	_animation.animation_finished.connect(_finished)
 	_play(&"idle", 0.0)
+
+
+func _setup_fissures() -> void:
+	var glow := ShaderMaterial.new()
+	glow.shader = preload("res://assets/shaders/ravager_fissures.gdshader")
+	glow.set_shader_parameter(&"ember_energy", ember_energy)
+	glow.set_shader_parameter(&"pulse_energy", pulse_energy)
+	glow.set_shader_parameter(&"period", pulse_period)
+	# Stagger multiple Ravagers without consuming gameplay randomness.
+	glow.set_shader_parameter(&"phase", float(get_instance_id() % 997) / 997.0)
+	var mesh := $Body.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	var stone := mesh.get_active_material(0).duplicate() as BaseMaterial3D
+	glow.set_shader_parameter(&"paint", stone.albedo_texture)
+	stone.next_pass = glow
+	mesh.set_surface_override_material(0, stone)
+	_cuts = MoltenCuts.new(_skeleton, glow)
+	add_child(_cuts)
+
+
+## Sector hits have no mesh contact point. Use the baked trail height and
+## sweep, independent of the attack's knockback settings.
+func take_slash(amount: float, away: Vector3, impulse: float, player_y: float, clip: StringName, hit: int) -> void:
+	if not multiplayer.is_server() or is_dead or amount <= 0.0:
+		return
+	var arcs: Array = SwordArcs.ARCS.get(clip, [])
+	if hit >= arcs.size():
+		take_damage(amount, away * impulse)
+		return
+	var arc: Dictionary = arcs[hit]
+	var angles: Array = arc.angles
+	var level: float = player_y + arc.centre.y - global_position.y
+	var sweep := -1 if angles.back() > angles.front() else 1
+	if clip == &"attack_jump":
+		sweep = DOWNSTROKE
+	_wound(away, level, impulse >= heavy_impulse, sweep)
+	health -= amount
+
+
+func _show_wound(away: Vector3, level: float, heavy: bool, sweep: int) -> void:
+	if not _cuts:
+		return
+	var normal := -away
+	var along := Vector3.DOWN if sweep == DOWNSTROKE else normal.cross(Vector3.UP) * sweep
+	var at := global_position + Vector3.UP * level
+	if sweep != 0:
+		at = _cuts.add_cut(at, normal, along, cut_duration, cut_length, cut_width)
+	var burst := MoltenImpact.new()
+	add_child(burst)
+	# The slam still throws chips outwards from the impact centre.
+	var scatter := normal if sweep == DOWNSTROKE else normal + along
+	burst.launch(at + normal * radius * 0.8, scatter, global_position.y, heavy, spark_count, chip_count)
 
 
 func blocks_movement() -> bool:
@@ -121,15 +204,24 @@ func _clear_landing_exceptions() -> void:
 		_underfoot.remove_at(i)
 
 
-func take_damage(amount: float, _push := Vector3.ZERO) -> void:
+func take_damage(amount: float, push := Vector3.ZERO) -> void:
 	if multiplayer.is_server() and not is_dead and amount > 0.0:
+		push.y = 0.0
+		var away := push.normalized() if not push.is_zero_approx() else global_basis.z
+		_wound(away, height * 0.52, push.length() >= heavy_impulse)
 		health -= amount
 
 
 func _physics_process(delta: float) -> void:
 	if not _underfoot.is_empty():
 		_clear_landing_exceptions()
-	if not multiplayer.is_server() or is_dead:
+	if is_dead:
+		# Both server and clients follow their own Die playback.
+		if not _dissolving and _animation.current_animation_position >= _action.length * 0.5:
+			_dissolving = true
+			_dissolve_death(1.2, Vector3(0, 0, 2.1), Vector2(1.65, 1.5))
+		return
+	if not multiplayer.is_server():
 		return
 	_combo_left = maxf(0.0, _combo_left - delta)
 	_jump_left = maxf(0.0, _jump_left - delta)
@@ -309,6 +401,8 @@ func _update_jump(delta: float) -> void:
 			_flight = aim.normalized() * travel
 			if travel > 0.0:
 				rotation.y = atan2(-aim.x, -aim.z)
+		_warning_point = _preview_landing()
+		_warned_peers.clear()
 	if _landed:
 		_stand()
 		return
@@ -324,19 +418,66 @@ func _update_jump(delta: float) -> void:
 		# Stop at walls, props or other enemies.
 		_takeoff_position = global_position
 		_flight = Vector3.ZERO
+		_correct_warning(global_position)
+	elif _warning_point.distance_to(_takeoff_position + _flight) > 0.02:
+		# A body that blocked the initial sweep may have moved clear.
+		_correct_warning(_preview_landing())
 	if time >= hit:
 		_landed = true
 		_set_airborne(false)
+		_end_warning()
 		_animation.speed_scale = 1.0
 		_strike(jump, jump_radius, 360.0)
+	else:
+		_update_warning(duration - elapsed, duration)
 
 
-func _finished(clip: StringName) -> void:
-	if is_dead:
-		if clip == _clip(&"die"):
-			queue_free()
-		return
-	if not multiplayer.is_server():
+## Preview the same capsule sweep without moving or changing the attack.
+func _preview_landing() -> Vector3:
+	var goal := _takeoff_position + _flight
+	var remaining := goal - global_position
+	if not remaining.is_zero_approx():
+		var obstacle := move_and_collide(remaining, true)
+		if obstacle:
+			return global_position + obstacle.get_travel()
+	return goal
+
+
+func _correct_warning(point: Vector3) -> void:
+	if _warning_point.distance_to(point) > 0.02:
+		_warning_point = point
+		_warned_peers.clear()
+
+
+func _update_warning(remaining: float, duration: float) -> void:
+	if _warning:
+		_warning.update_warning(_warning_point, jump_radius, remaining, duration)
+	if Network.is_online():
+		# A player joining in flight gets the remaining time on their first tick.
+		for peer in _audience():
+			if peer not in _warned_peers:
+				_rpc_warning.rpc_id(peer, _warning_point, jump_radius, remaining, duration)
+				_warned_peers.append(peer)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_warning(at: Vector3, reach: float, remaining: float, duration: float) -> void:
+	if _warning and not is_dead:
+		_warning.update_warning(at, reach, remaining, duration)
+
+
+func _end_warning() -> void:
+	if _warning:
+		_warning.cancel()
+	if multiplayer.is_server() and Network.is_online():
+		for peer in _audience():
+			if peer in _warned_peers:
+				_rpc_warning.rpc_id(peer, _warning_point, jump_radius, 0.0, 0.0)
+	_warned_peers.clear()
+
+
+func _finished(_clip_name: StringName) -> void:
+	if is_dead or not multiplayer.is_server():
 		return
 	match state:
 		State.TURN:
@@ -351,4 +492,5 @@ func _finished(clip: StringName) -> void:
 
 
 func _play_death() -> void:
+	_end_warning()
 	_begin(State.DEAD, &"die", 1.0)

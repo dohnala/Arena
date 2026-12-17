@@ -1,12 +1,11 @@
 class_name TempleHusk
 extends EnemyBody
-## EnemyBody supplies targeting, navigation, combat geometry, health and sync.
+## EnemyBody supplies targeting, navigation, combat geometry, health and wound sync.
 ## Temple Husk: a small undead temple guardian, about the player's height.
 ## Small, so it doesn't block the player: the player runs (and charges)
 ## straight through it. Its own collision keeps it on the level and apart
 ## from other husks (it is on the ENEMY_LAYER, which players don't collide
-## with). Has health, shown by an EnemyHealthBar above it; dies (is removed)
-## when its health reaches 0.
+## with). At zero health it immediately crumbles using EnemyBody's ash dissolve.
 ##
 ## Behaviour (State):
 ##   IDLE: stands in one of two idles, switching now and then, until a player
@@ -83,10 +82,6 @@ const ACTIONS: Array[StringName] = [&"scream", &"attack_1", &"attack_2", &"attac
 ## A heavy hit counts as from the front within this angle (degrees) either
 ## side of where it faces: hit_big only fits those.
 const FRONT_ANGLE := 100.0
-## How long (s) a dead husk stays in the tree: its dissolve (BodyDissolve)
-## plays out, embers included, before it is removed (on the server, which
-## removes a spawned husk from the clients too).
-const DEATH_TIME := 2.2
 ## How long (s) a spawned husk takes to form once its rift has burned.
 const EMERGE_TIME := 1.4
 
@@ -117,12 +112,6 @@ const EMERGE_TIME := 1.4
 ## Whether hits stagger it: interrupt its attacks (see max_interrupts) and,
 ## when heavy, throw it back (hit_big). Off: hits never stop it.
 @export var stagger := true
-## Hits with at least this knockback (kg·m/s, the player's Knockback
-## settings) are heavy: from the front they
-## stagger it (hit_big, heavy_stagger_time) whatever it is doing, except
-## during an attack it can't be interrupted in (see max_interrupts). By
-## default the finisher, the special attack and the charge.
-@export_range(1.0, 5000.0, 5.0, "suffix:kg·m/s") var heavy_impulse := 300.0
 @export_group("")
 ## What it is doing (server).
 var state := State.IDLE
@@ -151,12 +140,10 @@ var _shown_tint := EnemyDebug.Tint.NONE
 ## Sprays ichor out of its wounds; null on a headless server.
 var _ichor: IchorSpray = null
 
-## Set by EnemySpawner (on every machine) before it enters the tree: it was
-## spawned during the fight, so the server removes it from the clients, and
-## it rises out of a rift (SpawnRift) after `emerge_after` s and forms over
+## Set by EnemySpawner before entering the tree. A spawned husk rises
+## out of a rift (SpawnRift) after `emerge_after` s and forms over
 ## EMERGE_TIME before it acts. The server counts emerge_after down (a late
 ## joiner gets what is left); below 0: risen.
-var spawned := false
 var emerge_after := -1.0
 ## Rising out of its rift: hidden, then forming; it doesn't act or take
 ## damage, and attacks and targeting ignore it.
@@ -246,8 +233,7 @@ func take_damage(amount: float, push := Vector3.ZERO) -> void:
 	# Away from the blow; a hit without a direction comes from the front.
 	var away := push.normalized() if push.length_squared() > 0.0001 else global_basis.z
 	var wound := randf_range(0.45, 0.65) * height
-	_show_wound(away, wound, heavy)
-	_send_wound(away, wound, heavy)
+	_wound(away, wound, heavy)
 	health -= amount
 	if is_dead or not stagger:
 		return
@@ -449,17 +435,10 @@ func _start_clip(clip: StringName, blend: float) -> void:
 
 
 func _play_death() -> void:
-	_animation.pause()
 	_shown_tint = EnemyDebug.Tint.NONE
 	for mesh: MeshInstance3D in $Body.find_children("*", "MeshInstance3D", true, false):
 		mesh.material_overlay = null
-	var dissolve := BodyDissolve.new()
-	dissolve.ashen = true
-	add_child(dissolve)
-	dissolve.run($Body, height)
-	# A spawned husk is removed from the clients by the server.
-	if multiplayer.is_server() or not spawned:
-		get_tree().create_timer(DEATH_TIME).timeout.connect(queue_free)
+	super()
 
 
 ## Spawned: hidden while its rift burns for emerge_after s, then forms from
@@ -499,19 +478,6 @@ func _emerge() -> void:
 
 ## A hit's wound: ichor sprays out of the body's side facing the blow, at
 ## `wound` (m) up, flung along `away` (away from the blow).
-func _show_wound(away: Vector3, wound: float, heavy: bool) -> void:
+func _show_wound(away: Vector3, wound: float, heavy: bool, _sweep: int) -> void:
 	if _ichor:
 		_ichor.burst(global_position + Vector3.UP * wound - away * radius * 0.8, away, heavy)
-
-
-## Server: shows a hit's wound on the clients of the players in the arena.
-func _send_wound(away: Vector3, wound: float, heavy: bool) -> void:
-	if not Network.is_online():
-		return
-	for peer in _audience():
-		_rpc_wound.rpc_id(peer, away, wound, heavy)
-
-
-@rpc("authority", "call_remote", "unreliable_ordered")
-func _rpc_wound(away: Vector3, wound: float, heavy: bool) -> void:
-	_show_wound(away, wound, heavy)

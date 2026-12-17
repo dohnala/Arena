@@ -36,6 +36,16 @@ movement: charge, special, attack, roll or running.
 
 A roll has **no invulnerability**: `take_damage()` doesn't check it.
 
+Nonlethal damage layers the upper-body rotation changes from `reaction_hit_small`
+over the current action. PlayerModel's `hit_reaction_speed` defaults to 1.35×
+(about 0.52 s). `hit_reaction_strength` scales the rotation to 115% while idle
+or moving. Attacks, rolls and charges use `hit_reaction_action_strength` (70%).
+Movement, damage windows and input timing stay unchanged.
+
+At zero HP the server picks one of two deaths. The Warrior stops acting, loses
+collision and holds the last frame. Both enemy types skip dead players when
+choosing targets and applying hits. Surviving players can still draw aggro.
+
 ### Primary attack (Cinder Slash)
 
 - Combo: `attack_slash_1` → `attack_slash_2` → finisher, then from the start. Finishers are `attack_spin_low` and `attack_spin_high`, equally likely.
@@ -180,8 +190,30 @@ Stage 3 defaults are provisional. Tune the inherited inspector properties and th
   for them. This exception affects movement only. The slam still hits players in range.
   After the apex the descent runs at 2x. The impact deals 6–9 to every player within 3 m
   of the landing (to player edge). The 4 s jump cooldown starts after recovery.
-- At zero health, disable collision and targeting immediately and remove after Die finishes.
-  Stage 4 should start the dissolve there. No Ravager VFX or wave spawning yet.
+- At takeoff, a translucent red disk marks the landing. A thick, low-glow outer ring shows
+  `jump_radius` so the player's whole capsule must clear it. The inner ring expands
+  over the flight time, accounting for the faster descent. The warning stays put
+  unless an obstruction changes the landing, and clears on impact or death.
+- At zero health, disable collision and targeting immediately and play Die. Halfway
+  through the clip (2.3 s of 4.6 s), the fissures go dark and the shared black ash
+  dissolve starts. The body keeps settling as it crumbles over 1.4 s.
+  The ash covers the prone mesh 2.1 m behind the feet, up to 1.2 m above the floor.
+  Recheck these bounds if the model scale or Die clip changes. Wave spawning remains disabled.
+- On rendered clients and offline, the Fissures group controls resting energy (1.5), extra
+  pulse energy (3.5, or zero for steady light) and the 2.4 s heartbeat period.
+  Settings apply when Ravager spawns. The additive pass uses the orange paint
+  in the existing albedo. It stays on the base material so BodyDissolve can replace
+  and restore the whole surface override. No gameplay timing depends on the pulse.
+- Primary sword hits draw a temporary molten cut on the attacker's side. Ground sectors
+  have no exact surface contact. `MoltenCuts` uses the baked sword arc height and direction,
+  tilts the mark across the waist and tracks the animated spine. Up to four marks share
+  the fissure shader. The Sword Cuts group controls duration (0.85 s), length and width.
+  Ground Slam draws a vertical cut from top to bottom on the side facing the slam's
+  centre, using the same fade and dimensions. Charge leaves no cut.
+- Every hit also throws sparks and tumbling rock chips. The Impact group sets counts
+  for heavy hits (32 sparks, 10 chips). Light hits use 55%, rounded up. Both enemies
+  use `EnemyBody.heavy_impulse` (300 kg·m/s) and the same wound event. Husk still
+  sprays ichor. Only the Husk uses this threshold for stagger.
 
 ### Waves
 
@@ -207,12 +239,15 @@ Effects are visual only, run separately on every machine and switch themselves o
 | `ChargeFx`, `ChargeGhosts`, `DustPuffs` | During the charge |
 | `GroundCracks`, `ImpactSparks`, `DustPuffs` | The slam landing |
 | `IchorSpray` | A husk is hit (the server sends direction, height and strength) |
+| `MoltenImpact` | Ravager hit. Reuses `ImpactSparks` and sends hot-tipped stone chips along the swing. Chips bounce at the height of the flat temple floor, ignore obstacles and disappear after 1.05 s. |
 | `BodyDissolve` | Death (`ashen`, black ash) and spawning (glowing edge) |
 | `SpawnRift` | A spawn's rune circle with closing rings |
 
 Sword trails follow baked arcs, not the blade, so hand jitter doesn't show.
 
 ## HUD
+
+Death cancels ability button shakes and bounces. Tooltips remain available.
 
 - Player health, top left. The lost part turns white, then shrinks; enemy bars do the same.
 - Abilities, bottom centre: charge, primary, special, roll. On cooldown the icon is greyed out with the seconds left.

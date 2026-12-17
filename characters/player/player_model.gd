@@ -1,5 +1,6 @@
 class_name PlayerModel
 extends Node3D
+## Death holds a terminal tree state. Nonlethal hits add a brief pose over normal playback.
 ## The player's visible body: the warrior model and its animations.
 ##
 ## Animations are retargeted at import: the clip libraries and the warrior all
@@ -183,6 +184,11 @@ var _arc := {}
 var _arc_time := 0.0
 ## The ember trail (see trail_style).
 var _embers: SwordEmbers
+var _reaction: HitReaction
+## Playback multiplier and additive rotation weights. Keep less recoil during actions.
+@export_range(0.5, 4.0) var hit_reaction_speed := 1.35
+@export_range(0.0, 1.5) var hit_reaction_strength := 1.15
+@export_range(0.0, 1.5) var hit_reaction_action_strength := 0.7
 ## Idle clip names and the one playing, how long it has played and lasts.
 var _idle_clips: PackedStringArray = []
 var _idle_index := 0
@@ -206,6 +212,71 @@ func _ready() -> void:
 	_embers = SwordEmbers.new()
 	_embers.name = &"SwordEmbers"
 	add_child(_embers)
+	_reaction = HitReaction.new()
+	_body.get_node("%GeneralSkeleton").add_child(_reaction)
+	_reaction.setup(_tree.get_animation(&"sword/reaction_hit_small"))
+
+
+func react_to_hit() -> void:
+	if _reaction:
+		_reaction.elapsed = 0.0
+		_reaction.active = true
+
+
+func die(index: int, already_dead: bool) -> void:
+	if not _reaction:
+		return
+	_reaction.active = false
+	set_process(false)
+	rotation.y = 0.0
+	_color_ring.hide()
+	_arc = {}
+	_burn_trail(true)
+	_charge_fx.set_active(false)
+	_charge_ghosts.set_active(false)
+	_charge_dust.set_active(false)
+	var playback: AnimationNodeStateMachinePlayback = _tree.get(&"parameters/playback")
+	var state := StringName("Death%d" % index)
+	if already_dead or not playback.is_playing():
+		playback.start(state)
+	else:
+		playback.travel(state)
+	if already_dead:
+		_tree.advance(0.0)
+		_tree.advance(_tree.get_animation("sword/death_%d" % index).length)
+
+
+## Apply rotation differences from the clip's first frame after the action pose.
+## SkeletonModifier3D restores the original pose each frame so offsets never accumulate.
+class HitReaction extends SkeletonModifier3D:
+	var clip: Animation
+	var elapsed := 0.0
+	var tracks: Dictionary[int, int] = {}
+	var speed: float
+	var strength: float
+
+	func setup(animation: Animation) -> void:
+		active = false
+		clip = animation
+		for bone in ["Spine", "Chest", "UpperChest", "Neck", "Head", "LeftShoulder"]:
+			var track := clip.find_track(NodePath("%GeneralSkeleton:" + bone), Animation.TYPE_ROTATION_3D)
+			var index := get_skeleton().find_bone(bone)
+			if track >= 0 and index >= 0:
+				tracks[track] = index
+
+	func _process_modification_with_delta(delta: float) -> void:
+		elapsed += delta * speed
+		if elapsed >= clip.length:
+			active = false
+			return
+		var weight := strength * smoothstep(0.0, 0.08, elapsed) * (1.0 - smoothstep(0.32, 0.68, elapsed))
+		var skeleton := get_skeleton()
+		for track in tracks:
+			var bone := tracks[track]
+			var start := clip.rotation_track_interpolate(track, 0.0)
+			var offset := start.inverse() * clip.rotation_track_interpolate(track, elapsed)
+			var pose := skeleton.get_bone_pose_rotation(bone)
+			skeleton.set_bone_pose_rotation(bone, pose * Quaternion.IDENTITY.slerp(offset, weight))
 
 
 ## Fits the roll to the player's dash: the whole clip plays over `duration`
@@ -369,6 +440,9 @@ func set_color(color: Color) -> void:
 
 
 func _process(delta: float) -> void:
+	_reaction.speed = hit_reaction_speed
+	var in_action := attacking or charging or dashing or special_attacking
+	_reaction.strength = hit_reaction_action_strength if in_action else hit_reaction_strength
 	if delta <= 0.0:
 		return
 	_update_speed(delta)

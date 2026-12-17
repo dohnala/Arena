@@ -8,6 +8,9 @@ extends CharacterBody3D
 ## per physics tick with the input to use. That way the server, the owner's
 ## prediction and replays after a server correction all run the same code.
 ## Offline, this game is the server and owns player "1".
+## Enemies with directional wounds receive the sword arc for slashes and Ground Slam.
+## The server locks the death position, facing and clip once. Dead players stay
+## connected and visible but stop simulating and cannot be targeted.
 
 ## Every Player is in this group.
 const GROUP := &"players"
@@ -51,7 +54,21 @@ var health := 50.0:
 		var previous := health
 		health = clampf(value, 0.0, max_health)
 		if health != previous:
+			if is_node_ready() and health < previous and not is_dead:
+				if health == 0.0:
+					if multiplayer.is_server():
+						death_pose = [position, get_yaw(), randi_range(1, 2)]
+				else:
+					$Pivot/PlayerModel.react_to_hit()
 			health_changed.emit(health, max_health)
+
+var is_dead := false
+## Reliable spawn and on-change data, separate from movement prediction.
+var death_pose: Array = []:
+	set(value):
+		death_pose = value
+		if is_node_ready() and not value.is_empty() and not is_dead:
+			_die(false)
 
 @export_group("Dash")
 ## How long the dash lasts, in seconds: the whole roll animation is sped up or
@@ -273,12 +290,31 @@ func _ready() -> void:
 	_special_yaw = model.get_special_root_yaw()
 	_special_strike_end = model.get_special_strike_end()
 	model.configure_special(special_attack_speed, special_attack_distance, special_attack_offset)
+	if not death_pose.is_empty():
+		_die(true)
 
 
-## Server: takes `amount` damage (an enemy's hit). Health stops at 0; nothing
-## happens at 0 yet (no death). `_push` (the hit's knockback) is not used yet.
+func _die(already_dead: bool) -> void:
+	is_dead = true
+	$Networking.set_physics_process(false)
+	$Networking.set_process(false)
+	position = death_pose[0]
+	pivot.position = Vector3.ZERO
+	set_yaw(death_pose[1])
+	velocity = Vector3.ZERO
+	is_attacking = false
+	is_special_attacking = false
+	is_dashing = false
+	is_charging = false
+	attack_queued = false
+	queued_special = false
+	$CollisionShape3D.set_deferred(&"disabled", true)
+	$Pivot/PlayerModel.die(death_pose[2], already_dead)
+
+
+## Server: the reaction is visual only, with no knockback or input lock.
 func take_damage(amount: float, _push := Vector3.ZERO) -> void:
-	if amount <= 0.0 or not multiplayer.is_server():
+	if is_dead or amount <= 0.0 or not multiplayer.is_server():
 		return
 	health -= amount
 
@@ -306,6 +342,8 @@ func _apply_color() -> void:
 ## `aim`: ground direction to attack (or charge) in (towards the mouse
 ## cursor), or zero to attack the way the player faces.
 func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, special_pressed: bool, charge_pressed: bool, aim: Vector3, delta: float) -> void:
+	if is_dead:
+		return
 	direction = _clean_direction(direction)
 	dash_cooldown_left = max(dash_cooldown_left - delta, 0.0)
 	charge_cooldown_left = max(charge_cooldown_left - delta, 0.0)
@@ -371,7 +409,7 @@ func get_sim_state() -> Array:
 	return [position, get_yaw(), facing_direction, is_dashing, dash_direction, dash_elapsed, dash_cooldown_left, velocity,
 		is_attacking, attack_elapsed, attack_direction, attack_index, attack_count, attack_queued, queued_aim,
 		is_special_attacking, special_elapsed, queued_special, combo_step, attack_reach,
-		is_charging, charge_direction, charge_travelled, charge_cooldown_left]
+		is_charging, charge_direction, charge_travelled, charge_cooldown_left, is_dead]
 
 
 func set_sim_state(state: Array) -> void:
@@ -399,6 +437,7 @@ func set_sim_state(state: Array) -> void:
 	charge_direction = state[21]
 	charge_travelled = state[22]
 	charge_cooldown_left = state[23]
+	is_dead = state[24]
 
 
 ## Which way the capsule faces, as a rotation around the vertical axis.
@@ -780,7 +819,8 @@ func get_dash_distance() -> float:
 func _apply_attack_hits(from: float, to: float) -> void:
 	if not multiplayer.is_server():
 		return
-	var hits := AttackHits.hits_for(StringName(_attack_clips[attack_index]))
+	var clip := StringName(_attack_clips[attack_index])
+	var hits := AttackHits.hits_for(clip)
 	var knockback := knockback_finisher if combo_step == COMBO_FINISHER else knockback_slash
 	_hit_enemies.resize(hits.size())
 	for i in hits.size():
@@ -790,7 +830,7 @@ func _apply_attack_hits(from: float, to: float) -> void:
 		for enemy in AttackHits.enemies_in_sector(get_tree(), global_position, attack_direction, get_primary_attack_distance(), hit[2], hit[3]):
 			if not _hit_enemies[i].has(enemy):
 				_hit_enemies[i][enemy] = true
-				_damage(enemy, _away(global_position, enemy, attack_direction) * knockback)
+				_blade_hit(enemy, global_position, knockback, clip, i)
 
 
 ## The special attack lands: damages every enemy around the landing hit's
@@ -800,7 +840,15 @@ func _apply_special_hit() -> void:
 		return
 	var centre := global_position + Vector3(attack_direction.x, 0.0, attack_direction.z).normalized() * special_attack_offset
 	for enemy in AttackHits.enemies_in_sector(get_tree(), centre, attack_direction, get_special_attack_distance(), 0.0, 360.0):
-		_damage(enemy, _away(centre, enemy, attack_direction) * knockback_special)
+		_blade_hit(enemy, centre, knockback_special, &"attack_jump", 0)
+
+
+func _blade_hit(enemy: Node3D, centre: Vector3, impulse: float, clip: StringName, hit: int) -> void:
+	var away := _away(centre, enemy, attack_direction)
+	if enemy.has_method(&"take_slash"):
+		enemy.take_slash(roll_damage(), away, impulse, global_position.y, clip, hit)
+	else:
+		_damage(enemy, away * impulse)
 
 
 ## `push`: the hit's knockback (direction × impulse, kg·m/s).

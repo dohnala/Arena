@@ -9,10 +9,11 @@ Implemented: client plus dedicated server, up to 3 players. There is no listen s
 | Player movement, attacks, cooldowns | Server; the owner's client predicts | `snapshot` through `ServerSync`, every network frame |
 | Player input | The owning client | `_rpc_receive_inputs`, unreliable, newest 8 inputs each time |
 | Player health, colour | Server | `ServerSync` |
+| Warrior death | Server | Protocol 24 adds `is_dead` at simulation index 24 and reliable `death_pose` (position, yaw, clip number) on change and spawn. Late joiners start at the final pose. |
 | Damage rolls and hits | Server only | Changed health |
 | Enemy AI, movement, attacks | Server only | `_rpc_state`, 20 per second, unreliable |
 | Enemy health and death | Server | `_rpc_set_health`, reliable; on joining, `_rpc_placed_enemies` and `_rpc_restore_health` |
-| Wound effects | Server | `_rpc_wound`, unreliable |
+| Wound effects | Server | `EnemyBody._rpc_wound`, reliable |
 | Which enemies spawn, where | Server | `MultiplayerSpawner` inside `EnemySpawner` |
 | Lobby membership | Server (`LobbyServer`) | Reliable RPCs on `/root/Network/Lobby` |
 | Camera, HUD, effects, animation | Each machine itself | Not sent |
@@ -61,6 +62,12 @@ A snapshot is `[server tick, last input used] + Player.get_sim_state()`.
   clip and phase to suspend player blocking in flight. Each side checks local overlap at
   impact so a player already underneath can move clear during prediction or simulation.
 - Protocol 19 `EnemyBody` updates carry server tick, position, yaw, clip, speed, debug tint and clip time. Ravager uses the time to join mid-action. Husk retains its own blend and reaction starts. Clients show them 7 ticks in the past.
+- Protocol 21 combines Husk and Ravager wounds in one reliable event for current viewers. It sends the blow direction in the enemy's frame, height, heavy flag and signed sword sweep (zero for no cut). A missed burst cannot be reconstructed from a later snapshot. Each machine draws its own debris. Health sync stays independent and late joiners skip past wounds.
+- Protocol 22 uses sweep 2 for Ground Slam's downward cut. Primary swings keep ±1.
+- Protocol 23 adds Ravager's reliable `_rpc_warning`. The server sends the landing
+  point, radius, remaining and total flight seconds at takeoff, on obstruction
+  corrections and to new viewers mid-flight. Clients start immediately to avoid
+  interpolation delay. Zero remaining time clears the warning. Death also clears it.
 - Send updates only to peers that have the arena loaded: those with a `Player` in the tree (`_audience()`).
 - **Placed enemies** are part of the level scene on every machine. Each client plays and removes a dead one itself.
 - **Spawned enemies** come from the spawner and the server removes them. Late joiners get them in their current place.

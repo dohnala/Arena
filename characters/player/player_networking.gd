@@ -1,5 +1,6 @@
 class_name PlayerNetworking
 extends Node
+## Death stops prediction and interpolation. Ignore inputs and snapshots still in flight.
 ## Runs a Player over the network. Each machine gives it one of three roles:
 ##
 ## SERVER (dedicated server, or this game offline): the real simulation. Takes
@@ -140,6 +141,8 @@ func _publish_snapshot() -> void:
 ## has one ground (x, z) attack direction per input (zero = none).
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _rpc_receive_inputs(newest_seq: int, directions: PackedVector2Array, buttons: PackedByteArray, aims: PackedVector2Array) -> void:
+	if player.is_dead:
+		return
 	if role != Role.SERVER or multiplayer.get_remote_sender_id() != player.get_peer_id():
 		return
 	if directions.size() != buttons.size() or directions.size() != aims.size() or directions.size() > MAX_INPUTS_PER_PACKET:
@@ -241,6 +244,8 @@ func _send_inputs() -> void:
 #region Receiving snapshots (clients)
 
 func _on_snapshot_received(value: Array) -> void:
+	if is_node_ready() and player.is_dead:
+		return
 	# Also runs on the server when it publishes; and possibly before _ready
 	# when the player is being spawned, so the role may not be known yet.
 	if value.is_empty() or (is_inside_tree() and multiplayer.is_server()):

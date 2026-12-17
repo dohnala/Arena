@@ -1,11 +1,11 @@
 extends SceneTree
 ## Builds res://characters/animations/sword_and_shield.res: one AnimationLibrary
-## with the Mixamo "Sword And Shield Pack" and roll clips under readable names.
+## with the Warrior's moves, hit reaction, deaths and authored charge pose.
 ##
 ## Each source FBX in characters/animations/mixamo/ is imported on its own as an
 ## AnimationLibrary, retargeted to Godot's humanoid profile with
 ## mixamo_bone_map.tres (see its .import file). This script then, per clip:
-##   - renames it (Mixamo names every clip "mixamo_com"),
+##   - maps descriptive FBX names to stable gameplay clip names,
 ##   - sets looping for idles and locomotion,
 ##   - removes the hips' average horizontal travel, so the clip plays in place
 ##     (the game moves the player itself); the sway within each step and the
@@ -53,15 +53,14 @@ const CHARGE_FPS := 30.0
 const MODEL_SCENE := "res://characters/player/player_model.tscn"
 ## The idle the attacks return to: its hips' heading is the stance root
 ## rotation measures turns against (see _extract_root_rotation).
-const IDLE_SOURCE := PACK + "sword and shield idle.fbx"
+const IDLE_SOURCE := PACK + "Idle_1.fbx"
 ## Clip seconds over which a cut wind-up's travel is made up (see
 ## _extract_root_motion); before the first swing's peak.
 const WINDUP_LUNGE := 0.2
 ## Clips whose horizontal hips motion becomes root motion (see above).
 const ROOT_MOTION_CLIPS := [
 	"attack_slash_1", "attack_slash_2", "attack_spin_low", "attack_spin_high",
-	"attack_slash_power", "attack_slash_combo", "attack_hilt", "attack_jump",
-	"roll_quick", "roll_sprint", "roll_from_run", "roll_stand",
+	"attack_jump", "roll_quick",
 ]
 ## Root-motion clips that also hand their turn to the player (see above).
 const ROOT_ROTATION_CLIPS := ["attack_spin_low", "attack_spin_high", "attack_jump"]
@@ -72,89 +71,41 @@ const STRIKE_ENDS := {
 	"attack_slash_2": 0.93,
 	"attack_spin_low": 0.93,
 	"attack_spin_high": 0.73,
-	"attack_slash_power": 1.47,
-	"attack_slash_combo": 2.53,
-	"attack_hilt": 0.75,
 	"attack_jump": 1.27,
 }
 ## Attack wind-ups (times in the original clip): [where the wind-up ends,
 ## how much faster it plays]. Speed 0 cuts it: the clip starts at the
 ## pulled-back pose. The end is where the sword hand stops pulling back just
 ## before the swing's peak speed (for the jump, the bottom of the crouch).
-## Spins and the power slash only speed theirs up: their body is already
-## turning or leaping during it.
+## Spins only speed theirs up because the body is already turning.
 const WINDUPS := {
 	"attack_slash_1": [0.40, 0.0],
 	"attack_slash_2": [0.60, 0.0],
-	"attack_slash_combo": [0.43, 0.0],
 	"attack_jump": [0.33, 0.0],
 	"attack_spin_low": [0.47, 2.5],
 	"attack_spin_high": [0.50, 2.5],
-	"attack_slash_power": [1.00, 2.0],
 }
 
 ## source file → [clip name, loops]
 const CLIPS := {
 	# Idles (cycle between these).
-	PACK + "sword and shield idle.fbx": ["idle_1", true],
-	PACK + "sword and shield idle (2).fbx": ["idle_2", true],
-	PACK + "sword and shield idle (3).fbx": ["idle_3", true],
-	PACK + "sword and shield idle (4).fbx": ["idle_4", true],
+	PACK + "Idle_1.fbx": ["idle_1", true],
+	PACK + "Idle_2.fbx": ["idle_2", true],
+	PACK + "Idle_3.fbx": ["idle_3", true],
+	PACK + "Idle_4.fbx": ["idle_4", true],
 	# Locomotion.
-	PACK + "sword and shield run.fbx": ["run", true],
-	PACK + "sword and shield run (2).fbx": ["run_backward", true],
-	PACK + "sword and shield walk.fbx": ["walk", true],
-	PACK + "sword and shield walk (2).fbx": ["walk_backward", true],
-	PACK + "sword and shield strafe (3).fbx": ["strafe_run_left", true],
-	PACK + "sword and shield strafe (4).fbx": ["strafe_run_right", true],
-	PACK + "sword and shield strafe (2).fbx": ["strafe_walk_left", true],
-	PACK + "sword and shield strafe.fbx": ["strafe_walk_right", true],
-	PACK + "sword and shield turn (2).fbx": ["turn_left", false],
-	PACK + "sword and shield turn.fbx": ["turn_right", false],
-	PACK + "sword and shield 180 turn.fbx": ["turn_180_walk", false],
-	PACK + "sword and shield 180 turn (2).fbx": ["turn_180_run", false],
-	PACK + "sword and shield jump (2).fbx": ["jump", false],
-	PACK + "sword and shield jump.fbx": ["jump_running", false],
+	PACK + "Run.fbx": ["run", true],
 	# Attacks.
-	PACK + "sword and shield slash.fbx": ["attack_slash_1", false],
-	PACK + "sword and shield slash (3).fbx": ["attack_slash_2", false],
-	PACK + "sword and shield attack (4).fbx": ["attack_hilt", false],
-	PACK + "sword and shield attack (2).fbx": ["attack_spin_high", false],
-	PACK + "sword and shield attack (3).fbx": ["attack_spin_low", false],
-	PACK + "sword and shield slash (5).fbx": ["slash_crouch", false],
-	PACK + "sword and shield slash (4).fbx": ["attack_slash_power", false],
-	PACK + "sword and shield slash (2).fbx": ["attack_slash_combo", false],
-	PACK + "sword and shield attack.fbx": ["attack_jump", false],
-	PACK + "sword and shield kick.fbx": ["kick", false],
-	# Defence and reactions.
-	PACK + "sword and shield block.fbx": ["block_start", false],
-	PACK + "sword and shield block (2).fbx": ["block_end", false],
-	PACK + "sword and shield block idle.fbx": ["block_idle", true],
-	PACK + "sword and shield impact.fbx": ["impact_1", false],
-	PACK + "sword and shield impact (2).fbx": ["impact_2", false],
-	PACK + "sword and shield impact (3).fbx": ["impact_3", false],
-	PACK + "sword and shield death.fbx": ["death_1", false],
-	PACK + "sword and shield death (2).fbx": ["death_2", false],
-	# Crouching.
-	PACK + "sword and shield crouch idle.fbx": ["crouch_idle", true],
-	PACK + "sword and shield crouch block idle.fbx": ["crouch_block_idle", true],
-	PACK + "sword and shield crouch.fbx": ["crouch_1", false],
-	PACK + "sword and shield crouching.fbx": ["crouch_2", false],
-	PACK + "sword and shield crouching (2).fbx": ["crouch_3", false],
-	PACK + "sword and shield crouching (3).fbx": ["crouch_4", false],
-	PACK + "sword and shield crouch block.fbx": ["crouch_block_1", false],
-	PACK + "sword and shield crouch block (2).fbx": ["crouch_block_2", false],
-	# Other.
-	PACK + "sword and shield power up.fbx": ["power_up", false],
-	PACK + "sword and shield casting.fbx": ["casting_1", false],
-	PACK + "sword and shield casting (2).fbx": ["casting_2", false],
-	PACK + "sheath sword 1.fbx": ["sheath_1", false],
-	PACK + "sheath sword 2.fbx": ["sheath_2", false],
-	# Rolls.
-	ROLLS + "Quick Roll To Run.fbx": ["roll_quick", false],
-	ROLLS + "Run To Rolling.fbx": ["roll_from_run", false],
-	ROLLS + "Sprinting Forward Roll.fbx": ["roll_sprint", false],
-	ROLLS + "Stand To Roll.fbx": ["roll_stand", false],
+	PACK + "Attack_Slash_Right_To_Left.fbx": ["attack_slash_1", false],
+	PACK + "Attack_Slash_Left_To_Right.fbx": ["attack_slash_2", false],
+	PACK + "Attack_Spin_High.fbx": ["attack_spin_high", false],
+	PACK + "Attack_Spin_Low.fbx": ["attack_spin_low", false],
+	PACK + "Attack_Jump.fbx": ["attack_jump", false],
+	# Roll.
+	ROLLS + "Roll.fbx": ["roll_quick", false],
+	PACK + "Death_1.fbx": ["death_1", false],
+	PACK + "Death_2.fbx": ["death_2", false],
+	PACK + "Reaction_Hit_Small.fbx": ["reaction_hit_small", false],
 }
 
 

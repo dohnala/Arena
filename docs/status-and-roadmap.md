@@ -1,6 +1,6 @@
 # Vision, status and roadmap
 
-Development snapshot on 2026-12-17, game version 0.2.0, network protocol 19.
+Development snapshot on 2026-12-17, game version 0.2.0, network protocol 24.
 Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
 ## The game
@@ -21,7 +21,7 @@ What the owner has **stated**:
 - Closed doors that are unlocked and replaced by open ones.
 
 What is **not decided** (ask, don't assume): the core loop (runs, rooms, waves, score), win and lose conditions,
-what happens when a player dies, progression and rewards, story, and whether players ever fight each other.
+what happens after death, progression and rewards, story, and whether players ever fight each other.
 Today players can't damage each other, because attacks only look for enemies.
 
 ## Implemented
@@ -44,20 +44,23 @@ Today players can't damage each other, because attacks only look for enemies.
 
 ## Partially implemented
 
-Ravager is in Stage 3 review. It plans two or three swipes with equal probability.
+Ravager is in Stage 4 review. Pulsing fissures and molten sword cuts are approved.
+Impact effects are approved. The black ash dissolve starts halfway through Die and is ready for review.
+It plans two or three swipes with equal probability.
 Swipes blend during the end of the returning step,
 with the same playback speed throughout and three hits in about 3.85 s.
 All jumps wait 2 s after target acquisition by default.
 Jump aim leads retreats by 90% and sideways or approaching movement by 50%.
+A red landing warning shows the damage radius and an expanding ring counts down to impact.
 Retreating beyond twice swipe reach cancels remaining swings
 and triggers a jump attempt. The temple has one [server-controlled Ravager](gameplay-and-combat.md#ravager),
 with the five husks removed and waves disabled for testing. Run main.tscn offline or use a matching
-protocol 19 client and server. Stages 1 and 2 were approved. VFX and final tuning are pending.
+protocol 24 client and server. Stages 1–3 were approved. Spawn and final tuning are pending.
 
 | Feature | What exists | What is missing |
 |---|---|---|
-| Player health | Takes damage, synced, shown in the HUD | Nothing happens at 0: no death, revive, respawn or healing |
-| Player hit reaction | `take_damage()` receives the push; the library has `impact_*` and `death_*` clips | They aren't used |
+| Player health | At zero HP the Warrior falls, loses control and drops enemy aggro | No revive, respawn or healing |
+| Player hit reaction | Brief upper-body overlay during play | No input lock or pushback |
 | Damage modifiers | `roll_damage()`, `get_primary_attack_distance()` and `get_special_attack_distance()` are the places for them | No modifiers |
 | Enemy waves | Fixed interval, one enemy type, endless | No escalation, no end, no rewards |
 | Doors | `door_closed` prop | No open variant in the project, no unlocking |
@@ -83,7 +86,7 @@ attributes/buffs/debuffs, automated tests, continuous integration.
 - **The newest visuals weren't tested online.** Spawn, death and late join passed an online test, but before the ash style, the rune image, the closing rings and the smaller circle. Those were checked in offline renders only.
 - **Attack reach is predicted against moving enemies.** `Player.simulate()` reads enemy positions. A client sees husks about 7 ticks plus latency in the past, so client and server can disagree on where an attack stops, causing a correction. Comments saying enemies are "part of the level" date from the dummies.
 - **Blocking enemies and prediction.** Players can pass under an airborne Ravager. Test for movement corrections when crossing at takeoff or impact under lag.
-- **`EnemySpawner` expects the husk's fields** (`spawned`, `emerge_after`, `hears`, `is_dead`), so another `enemy_scene` needs them too.
+- **`EnemySpawner` expects `emerge_after`** from the Husk. `EnemyBody` supplies `spawned`, `hears` and `is_dead`. Ravager is still placed only.
 - **Large scripts:** `player.gd` is over 800 lines.
 - **No automated tests.** Checks are a headless parse, throwaway scripts and playing.
 - **Unused content:** `levels/level_1.tscn`, the grid tile material, the ribbon trail (`SwordFx`, `TrailStyle.RIBBON`) and the flame card (`ChargeFx.use_embers = false`). The last two are kept as alternatives.
@@ -93,12 +96,12 @@ attributes/buffs/debuffs, automated tests, continuous integration.
 
 ## Next steps
 
-**Ravager is the current feature.** Wait for owner approval at each stage. After AI approval
-come impact, post-death dissolve and spawn effects, then combat tuning.
+**Ravager is the current feature.** Wait for owner approval after each effect in Stage 4.
+Review the post-death dissolve before starting the spawn effect. Combat tuning follows Stage 4.
 
 Suggested candidates, none agreed:
 
-1. Player death and respawn or revive: the biggest gap in the loop.
+1. Decide whether to respawn or revive fallen players.
 2. Sound.
 3. A balancing pass (the F4 debug view exists for it).
 4. Wave progression.

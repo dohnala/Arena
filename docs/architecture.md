@@ -107,6 +107,10 @@ The player's origin is 1 m above its feet. **Enemies stand on their origin.** Ke
 `EnemyBody` extends CharacterBody3D. Both the Ravager and Temple Husk own a capsule,
 NavigationAgent3D, HealthBar and Body with AnimationPlayer and Armature/GeneralSkeleton.
 They share target selection, movement, reach, health, death cleanup and snapshot transport.
+Both use `EnemyBody._dissolve_death()` to start `BodyDissolve`. Husk freezes immediately.
+Ravager keeps animating and starts dissolving halfway through Die. Cleanup waits for
+the remaining clip time or 2.2 s of ash, whichever is longer. The server owns
+removal of spawned enemies and placed enemies clean themselves up on each machine.
 Their own scripts decide attacks, reactions and clip transitions. Ravager is placed only.
 
 ### Temple Husk: `enemies/temple_husk/temple_husk.tscn`

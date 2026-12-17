@@ -20,26 +20,12 @@ input_3/name = "attack_spin_high"
 input_3/auto_advance = false
 input_3/break_loop_at_end = false
 input_3/reset = true
-input_4/name = "attack_slash_power"
-input_4/auto_advance = false
-input_4/break_loop_at_end = false
-input_4/reset = true
-input_5/name = "attack_slash_combo"
-input_5/auto_advance = false
-input_5/break_loop_at_end = false
-input_5/reset = true
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_gqfls"]
 animation = &"sword/attack_slash_1"
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_5lrhl"]
 animation = &"sword/attack_slash_2"
-
-[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_65suf"]
-animation = &"sword/attack_slash_combo"
-
-[sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_75llh"]
-animation = &"sword/attack_slash_power"
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_edbyt"]
 animation = &"sword/attack_spin_high"
@@ -59,13 +45,9 @@ nodes/attack_spin_low/node = SubResource("AnimationNodeAnimation_mthtx")
 nodes/attack_spin_low/position = Vector2(0, 280)
 nodes/attack_spin_high/node = SubResource("AnimationNodeAnimation_edbyt")
 nodes/attack_spin_high/position = Vector2(0, 420)
-nodes/attack_slash_power/node = SubResource("AnimationNodeAnimation_75llh")
-nodes/attack_slash_power/position = Vector2(0, 560)
-nodes/attack_slash_combo/node = SubResource("AnimationNodeAnimation_65suf")
-nodes/attack_slash_combo/position = Vector2(0, 700)
 nodes/Rate/node = SubResource("AnimationNodeTimeScale_exhnm")
 nodes/Rate/position = Vector2(560, 100)
-node_connections = [&"output", 0, &"Rate", &"Select", 0, &"attack_slash_1", &"Select", 1, &"attack_slash_2", &"Select", 2, &"attack_spin_low", &"Select", 3, &"attack_spin_high", &"Select", 4, &"attack_slash_power", &"Select", 5, &"attack_slash_combo", &"Rate", 0, &"Select"]
+node_connections = [&"output", 0, &"Rate", &"Select", 0, &"attack_slash_1", &"Select", 1, &"attack_slash_2", &"Select", 2, &"attack_spin_low", &"Select", 3, &"attack_spin_high", &"Rate", 0, &"Select"]
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_mmdep"]
 animation = &"sword/roll_quick"
@@ -242,7 +224,20 @@ xfade_time = 0.2
 advance_mode = 2
 advance_condition = &"charge_done"
 
+[sub_resource type="AnimationNodeAnimation" id="Death1"]
+animation = &"sword/death_1"
+
+[sub_resource type="AnimationNodeAnimation" id="Death2"]
+animation = &"sword/death_2"
+
+[sub_resource type="AnimationNodeStateMachineTransition" id="Fall"]
+xfade_time = 0.1
+
 [resource]
+states/Death1/node = SubResource("Death1")
+states/Death1/position = Vector2(640, 380)
+states/Death2/node = SubResource("Death2")
+states/Death2/position = Vector2(880, 380)
 states/Attack/node = SubResource("AnimationNodeBlendTree_mmdep")
 states/Attack/position = Vector2(640, 180)
 states/Charge/node = SubResource("AnimationNodeAnimation_charge")
@@ -253,4 +248,4 @@ states/Locomotion/node = SubResource("AnimationNodeBlendSpace1D_8s541")
 states/Locomotion/position = Vector2(400, 100)
 states/Special/node = SubResource("AnimationNodeBlendTree_gqfls")
 states/Special/position = Vector2(640, 20)
-transitions = ["Start", "Locomotion", SubResource("AnimationNodeStateMachineTransition_2nkqx"), "Locomotion", "Dash", SubResource("AnimationNodeStateMachineTransition_els8d"), "Dash", "Locomotion", SubResource("AnimationNodeStateMachineTransition_stmj3"), "Locomotion", "Attack", SubResource("AnimationNodeStateMachineTransition_57f3p"), "Dash", "Attack", SubResource("AnimationNodeStateMachineTransition_e7l70"), "Attack", "Locomotion", SubResource("AnimationNodeStateMachineTransition_d2378"), "Attack", "Dash", SubResource("AnimationNodeStateMachineTransition_dmk18"), "Locomotion", "Special", SubResource("AnimationNodeStateMachineTransition_5lrhl"), "Attack", "Special", SubResource("AnimationNodeStateMachineTransition_65suf"), "Dash", "Special", SubResource("AnimationNodeStateMachineTransition_75llh"), "Special", "Locomotion", SubResource("AnimationNodeStateMachineTransition_edbyt"), "Special", "Dash", SubResource("AnimationNodeStateMachineTransition_spdash"), "Locomotion", "Charge", SubResource("AnimationNodeStateMachineTransition_chargein"), "Attack", "Charge", SubResource("AnimationNodeStateMachineTransition_chargeinatk"), "Dash", "Charge", SubResource("AnimationNodeStateMachineTransition_chargeindash"), "Charge", "Locomotion", SubResource("AnimationNodeStateMachineTransition_chargeout")]
+transitions = ["Start", "Locomotion", SubResource("AnimationNodeStateMachineTransition_2nkqx"), "Locomotion", "Dash", SubResource("AnimationNodeStateMachineTransition_els8d"), "Dash", "Locomotion", SubResource("AnimationNodeStateMachineTransition_stmj3"), "Locomotion", "Attack", SubResource("AnimationNodeStateMachineTransition_57f3p"), "Dash", "Attack", SubResource("AnimationNodeStateMachineTransition_e7l70"), "Attack", "Locomotion", SubResource("AnimationNodeStateMachineTransition_d2378"), "Attack", "Dash", SubResource("AnimationNodeStateMachineTransition_dmk18"), "Locomotion", "Special", SubResource("AnimationNodeStateMachineTransition_5lrhl"), "Attack", "Special", SubResource("AnimationNodeStateMachineTransition_65suf"), "Dash", "Special", SubResource("AnimationNodeStateMachineTransition_75llh"), "Special", "Locomotion", SubResource("AnimationNodeStateMachineTransition_edbyt"), "Special", "Dash", SubResource("AnimationNodeStateMachineTransition_spdash"), "Locomotion", "Charge", SubResource("AnimationNodeStateMachineTransition_chargein"), "Attack", "Charge", SubResource("AnimationNodeStateMachineTransition_chargeinatk"), "Dash", "Charge", SubResource("AnimationNodeStateMachineTransition_chargeindash"), "Charge", "Locomotion", SubResource("AnimationNodeStateMachineTransition_chargeout"), "Locomotion", "Death1", SubResource("Fall"), "Locomotion", "Death2", SubResource("Fall"), "Dash", "Death1", SubResource("Fall"), "Dash", "Death2", SubResource("Fall"), "Charge", "Death1", SubResource("Fall"), "Charge", "Death2", SubResource("Fall"), "Attack", "Death1", SubResource("Fall"), "Attack", "Death2", SubResource("Fall"), "Special", "Death1", SubResource("Fall"), "Special", "Death2", SubResource("Fall")]
