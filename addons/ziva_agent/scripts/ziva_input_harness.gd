@@ -12,6 +12,7 @@ const MAX_FRAME_EDGE := 1568
 const CAPTURE_DRAW_TIMEOUT_FRAMES := 60
 
 const HEARTBEAT_MS := 500
+const WINDOW_WARMUP_FRAMES := 2
 
 const UNTIL_WALL_CLOCK_BUDGET_MS := 90_000
 
@@ -506,6 +507,9 @@ func _run() -> void:
 	var records: Array = []
 	for i in inputs.size():
 		records.append(_new_record(i, inputs[i]))
+
+	for i in range(WINDOW_WARMUP_FRAMES):
+		await get_tree().process_frame
 
 	var speed_params: Dictionary = _params.get("speed", {})
 	var profiler_error := ""
