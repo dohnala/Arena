@@ -26,8 +26,9 @@ extends Node3D
 ##       foot cadence follows ground travel and the player's slash speed limit.
 ##       SlashTwist restores the swing's hip turn above the running legs.
 ##       Both spins keep their full-body footwork even when steered.
-##     Special: attack_jump → TimeScale "Rate" (the special attack; entered
-##       from Locomotion, Attack or the roll's get-up)
+##     Special: attack_jump → TimeScale "Rate". After landing, transition
+##       directly to the chosen action so its first frames remain visible.
+##     Dash and Charge also exit directly into buffered follow-ups.
 ## The sprint weight reaches 1 at `run_speed` (the player's top speed). The
 ## Rate nodes make a clip's own ground speed match how fast the player really
 ## moves, so feet don't slide: each clip's travel speed is stored in its
@@ -94,6 +95,10 @@ var special_attacking := false:
 			_special_landed = false
 		special_attacking = value
 
+## The final travel tick clears charging before the next tick consumes
+## buffered input. Hold the pose through that gap instead of starting
+## a long fade to locomotion that would hide the next action.
+var _since_charge_end := INF
 ## True while the player charges (set by Player); holds the charge pose.
 var charging := false:
 	set(value):
@@ -663,7 +668,7 @@ func _update_animation(delta: float) -> void:
 		var roll_done := (playback.get_current_node() != &"Dash"
 				or playback.get_current_play_position() >= get_dash_length() - ROLL_END_MARGIN)
 		recovered = roll_done or (_since_dash_end > RECOVER_GRACE and _speed > RECOVER_SPEED)
-	_tree.set(RECOVERED_CONDITION, recovered)
+	_tree.set(RECOVERED_CONDITION, recovered and not attacking and not special_attacking and not charging)
 
 	# Attack: into the attack state while attacking (set_attack picks the
 	# clip; a chained attack crossfades inside the state); back to locomotion
@@ -672,15 +677,18 @@ func _update_animation(delta: float) -> void:
 	_tree.set(ATTACK_CONDITION, attacking and playback.get_current_node() != &"Attack")
 	_tree.set(ATTACK_DONE_CONDITION, not attacking and not dashing and not special_attacking and not charging)
 
-	# Special attack: in while it lasts, back to locomotion after; a dash after
-	# the landing goes to Dash instead.
+	# Only take the locomotion exit if no other action interrupted recovery.
 	_tree.set(SPECIAL_CONDITION, special_attacking and playback.get_current_node() != &"Special")
-	_tree.set(SPECIAL_DONE_CONDITION, not special_attacking and not dashing)
+	_tree.set(SPECIAL_DONE_CONDITION, not special_attacking and not dashing and not attacking and not charging)
 
-	# Charge: into the held pose while charging (from locomotion, an attack it
-	# cancels, or a roll still finishing), back to locomotion after.
+	# Don't fade to locomotion while starting a buffered follow-up.
 	_tree.set(CHARGE_CONDITION, charging and playback.get_current_node() != &"Charge")
-	_tree.set(CHARGE_DONE_CONDITION, not charging)
+	if charging:
+		_since_charge_end = 0.0
+	var may_exit := _since_charge_end >= 1.0 / Engine.physics_ticks_per_second
+	_tree.set(CHARGE_DONE_CONDITION, may_exit and not attacking and not special_attacking and not dashing)
+	if not charging:
+		_since_charge_end += delta
 
 	# Idles: when one has played through, cross-fade to a different one.
 	if sprint_weight < 0.5 and playback.get_current_node() == &"Locomotion":

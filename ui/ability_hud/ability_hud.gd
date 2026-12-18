@@ -4,7 +4,8 @@ extends CanvasLayer
 ## the button it's on underneath (keyboard / mouse, or PlayStation-style
 ## gamepad buttons, whichever the player used last).
 ##
-## Cooldowns: the icon is greyed out and dark (ability_icon.gdshader) with the
+## Roll, charge and Ground Slam read the local player's predicted cooldowns.
+## The icon is greyed out and dark (ability_icon.gdshader) with the
 ## seconds left in the middle; the icon flashes when it's ready again. Pressing an ability gives
 ## its slot a small bounce, or a shake while it's still on cooldown.
 ## Death stops press feedback but leaves tooltip inspection available.
@@ -40,8 +41,8 @@ const ABILITIES := [
 		"name": "Cinder Slash", "stat": &"attack_speed",
 		"description": "Two quick slashes and a spinning finisher, each dealing [b]{damage}[/b] damage to enemies within [b]{primary_reach} m[/b]."},
 	{"action": "attack_special", "icon": preload("res://assets/ui/hud/warrior_attack_special.png"),
-		"cooldown_left": "", "zoom": 1.6, "offset": Vector2.ZERO,
-		"name": "Ground Slam", "stat": &"",
+		"cooldown_left": "special_cooldown_left", "zoom": 1.6, "offset": Vector2.ZERO,
+		"name": "Ground Slam", "stat": &"cooldown",
 		"description": "Leap forward and slam the ground, dealing [b]{damage}[/b] damage to all enemies within [b]{special_radius} m[/b] of the impact."},
 	{"action": "dash", "icon": preload("res://assets/ui/hud/warrior_dash.png"),
 		"cooldown_left": "dash_cooldown_left", "zoom": 1.6, "offset": Vector2.ZERO,

@@ -4,6 +4,8 @@ extends Node
 ## offline); PlayerNetworking sends the result to the server.
 ## During a primary chain the stick can steer away from the previous target.
 ## A new enemy in the stick cone takes priority over that fallback.
+## Simultaneous buttons share one aim. Include eligible early presses so
+## the simulation can remember a charge heading or Ground Slam destination.
 
 ## The local player switched between mouse / keyboard and a gamepad.
 signal using_mouse_changed(using_mouse: bool)
@@ -12,9 +14,6 @@ signal using_mouse_changed(using_mouse: bool)
 ## Player's origin is the capsule centre; the feet (and the floor) are this
 ## far below it.
 const FEET_OFFSET := 1.0
-## Shortest leap aim (m): a leap aimed at (nearly) the player's own spot
-## still needs a direction (zero means a full leap).
-const MIN_LEAP := 0.01
 
 ## Gamepad aim assist: attacks go for an enemy within this distance (m, to its
 ## surface; the charge reaches as far as it travels, Player.charge_distance)...
@@ -44,16 +43,21 @@ func sample() -> Dictionary:
 	var attack := Input.is_action_just_pressed("attack_primary")
 	var special := Input.is_action_just_pressed("attack_special")
 	var charge := Input.is_action_just_pressed("attack_charge")
+	var roll := Input.is_action_just_pressed("dash")
 	var direction := _read_move_direction()
+	var player := get_parent() as Player
+	var tick := 1.0 / Engine.physics_ticks_per_second
+	var request := player.requested_action(roll, attack, special, charge, tick)
+	var aim := Vector3.ZERO
+	if request != Player.Action.NONE and request != Player.Action.ROLL:
+		aim = _read_aim(direction, request == Player.Action.SLAM, request == Player.Action.CHARGE)
 	return {
 		"dir": direction,
-		"dash": Input.is_action_just_pressed("dash"),
+		"dash": roll,
 		"attack": attack,
 		"special": special,
 		"charge": charge,
-		# The charge wins over attacks pressed in the same tick, then the
-		# special (see Player.simulate()); the charge aims like a primary attack.
-		"aim": _read_aim(direction, special and not charge, charge) if attack or special or charge else Vector3.ZERO,
+		"aim": aim,
 	}
 
 
@@ -108,7 +112,7 @@ func _read_aim(move_direction: Vector3, leap: bool, charge: bool = false) -> Vec
 			to_point = _offset_to_floor_point(player, origin, normal)
 			if to_point.length_squared() < 0.01:
 				# Cursor right on the player: no clear direction (leap in place).
-				return player.facing_direction * MIN_LEAP if leap else Vector3.ZERO
+				return player.facing_direction * Player.MIN_LEAP if leap else Vector3.ZERO
 	else:
 		var axis: Vector3 = move_direction if move_direction != Vector3.ZERO else player.facing_direction
 		# The last target may have died (and been freed) since.
@@ -131,7 +135,7 @@ func _read_aim(move_direction: Vector3, leap: bool, charge: bool = false) -> Vec
 		if to_point.length_squared() < 0.0025:
 			return Vector3.ZERO  # Standing in it.
 		if leap:
-			return to_point.normalized() * maxf(player.get_strike_reach(_target), MIN_LEAP)
+			return to_point.normalized() * maxf(player.get_strike_reach(_target), Player.MIN_LEAP)
 	return to_point if leap else to_point.normalized()
 
 

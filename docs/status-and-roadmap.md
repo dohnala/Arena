@@ -1,13 +1,19 @@
 # Vision, status and roadmap
 
-Development snapshot on 2026-12-18, game version 0.2.0, network protocol 29.
+Development snapshot on 2026-12-18, game version 0.2.0, network protocol 31.
 Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
 ## The game
 
-**Phase 1B approved at 60% speed. Phase 1C awaits owner playtesting.** Run `main.tscn`
-offline to steer all three combo steps at 6 m/s, including both spinning finishers.
-Wait for approval before moving to Phase 2.
+**Phase 2 approved with a 150 ms input buffer.** The combo and buffered
+transitions ran at fixed 30, 60 and 120 FPS with injected mouse/keyboard and joypad
+events. A 900-tick offline replay check found no divergent states or overlapping actions.
+See [multiplayer testing](multiplayer.md#testing) for a position correction near walls.
+Phase 3 (hold to attack) awaits owner approval.
+
+**Phase 2A approved.** Ground Slam cancels primary attacks immediately, has a 5 s cooldown
+from takeoff and returns control on landing. Ready rolls take priority and remain fully
+committed. Phase 1B and 1C introduced steering on all combo steps at 6 m/s.
 
 **Phase 1A approved.** For the movement-only test open
 `characters/animations/temple_locomotion.tscn` and press F6. This offline test starts in
@@ -70,7 +76,7 @@ Ravager stops at 3.4 m, hits up to 3.7 m and aims to land 3 m from the player.
 Retreating beyond 5.2 m cancels remaining swings
 and triggers a jump attempt. The temple has one [server-controlled Ravager](gameplay-and-combat.md#ravager),
 with the five husks removed and waves disabled for testing. Run main.tscn offline or use a matching
-protocol 29 client and server. Stages 1–3 were approved. Spawn VFX are on hold.
+protocol 31 client and server. Stages 1–3 were approved. Spawn VFX are on hold.
 
 | Feature | What exists | What is missing |
 |---|---|---|

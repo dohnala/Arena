@@ -24,8 +24,23 @@ Everything here is implemented unless it says otherwise. Numbers are the values 
 replays after a correction all run it, so it must give the same result each time. The rules are in
 [multiplayer.md](multiplayer.md#changing-the-player-simulation).
 
-Order within a tick: cooldowns, facing, button presses (charge, then special, then primary, then roll), then one
-movement: charge, special, attack, roll or running.
+Each tick updates cooldowns and facing, then starts at most one action. A ready roll takes
+priority over charge, then Ground Slam, then primary. Unavailable actions yield to the next
+eligible press. Rolls, charge travel and airborne leaps remain committed.
+
+### Input buffering
+
+- One pending action can wait up to `input_buffer_duration` (0.15 s, nine ticks at 60 Hz)
+  for roll, charge, landing or a cooldown. Both the action lock and cooldown must clear
+  within that same window. Zero disables early presses. Movement always uses current input.
+- A newer eligible press replaces the pending action, except primary cannot overwrite a
+  pending roll. Execution, expiry and death clear the slot. The primary combo still uses
+  its own acceptance window. An early combo press cannot enter the general buffer.
+- Primary and charge keep the requested direction. Aimed slams remember the ground point
+  and recompute travel from takeoff, capped by the clip. Rolls use the current movement
+  direction or the heading saved on press if movement has stopped.
+- The charge pose waits one physics tick before fading to locomotion so the next action
+  can play directly. This does not extend the movement lock.
 
 | Setting | Value |
 |---|---|
@@ -66,15 +81,19 @@ choosing targets and applying hits. Surviving players can still draw aggro.
 - Without movement input a primary attack uses the clip's own steps, stopping 0.3 m from enemies.
   Once steering takes over, releasing movement brakes without resuming the lunge. Each new slash checks input again.
   Both spins retain their full-body rotation. A roll after braking follows the last movement direction.
-- Roll, charge and a queued special can follow or cancel it.
+- Ready rolls, charges and Ground Slams immediately cancel any combo step and clear a queued
+  follow-up. A cancelled swing loses any remaining damage window.
 
 ### Special attack (Ground Slam)
 
 - `attack_jump` at 1.5× speed. The leap lands where it was aimed, up to the clip's full distance.
 - Enemies in the way don't stop it, so the player can land in a pack.
 - It hits once, at clip time 0.88 s, in a 3 m circle centred 1 m ahead.
-- No steering meanwhile. A roll can cancel it only after the landing.
-- It has no cooldown.
+- No steering or cancellation in flight. At landing (about 0.63 s after takeoff), held movement,
+  a primary press, a ready charge or a ready roll can interrupt recovery. With no input the
+  animation finishes naturally at about 1.34 s.
+- The 5 s cooldown starts at takeoff (`special_cooldown`). The icon and tooltip use the same
+  cooldown display as Blazing Charge. Cancelling recovery does not reset the timer.
 
 ### Charge (Blazing Charge)
 

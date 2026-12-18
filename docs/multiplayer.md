@@ -50,6 +50,15 @@ field to switch the leg animation on the same tick as the change of movement.
 Protocol 28 keeps the snapshot layout and lowers the predicted slash speed from 8 to 6 m/s.
 Protocol 29 uses the same flag for both spins. Predict their travel from movement input
 while applying the baked turn to the pivot independently of the player's roll direction.
+Protocol 30 appends `special_cooldown_left` at state index 26 (snapshot index 28) for
+prediction and the owner's HUD. Former queued special slot 17 stays reserved as false.
+The simulation resolves simultaneous buttons in roll, charge, slam, primary order.
+The client uses the highest-priority ready aimed action to fill the existing aim field.
+Protocol 31 appends pending action, remaining seconds, direction and landing point at state
+indices 27–30. The server and prediction use the same fixed-tick resolver. The input
+reader calls the same priority selector one tick ahead of the cooldown update to capture
+aim for early presses. Remote players only need the resulting action flags. Input packets
+and remote interpolation are unchanged.
 
 ### Changing the player simulation
 
@@ -111,6 +120,15 @@ Spawned objects use a visibility filter so nothing is sent to a client whose are
 Offline play is the server role, so it hides prediction, sync and late-join problems. For anything networked, also run a
 server and two clients, with the second joining late and once with `--fake-lag=100`.
 Commands: [godot-and-ziva.md](godot-and-ziva.md#running).
+
+Phase 2C, protocol 31: one local dedicated server and three staggered headless clients
+with 0, 100 and 180 ms of added round-trip lag. Interrupt a slash with Ground Slam,
+queue a slash just before landing, roll, request charge near roll end and finish a combo.
+Server and clients agreed on final attack counts and health. Peak local correction was
+0.13 m with players spread out. With all three converging at the same wall, the 100 ms
+client needed a 1.76–1.82 m correction around charge end across two runs. Below the
+2 m snap threshold, this still warrants a visual check with real players. A charge
+blocked on its first tick can spend its cooldown without a visible travel state.
 
 ## Limits
 

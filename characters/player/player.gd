@@ -4,6 +4,10 @@ extends CharacterBody3D
 ## Pivot/PlayerModel, which only follows how the player moves.
 ## Movement takes over primary attack travel until the next swing. Spins
 ## keep their authored turn without rotating the movement or roll direction.
+## A ready roll wins simultaneous presses. Ground Slam cancels a swing,
+## commits through landing and lets the next action cut the recovery short.
+## One short-lived request can cross a committed action or cooldown. The
+## primary combo keeps its own timing. Both survive prediction corrections.
 ##
 ## The node is named after the owner's peer id. It doesn't decide by itself
 ## when to move: its Networking child (PlayerNetworking) calls simulate() once
@@ -22,6 +26,15 @@ const GROUP := &"players"
 ## of) players. Players collide with the level and with each other.
 const PLAYER_LAYER := 1 << 1
 const WORLD_LAYER := 1 << 0
+
+enum Action { NONE, PRIMARY, SLAM, CHARGE, ROLL }
+
+## A tiny ground offset (m) distinguishes jumping in place from a full leap.
+const MIN_LEAP := 0.01
+
+## How early (s) to accept a press before control or a cooldown returns.
+## Zero disables buffering without changing the primary combo window.
+@export_range(0.0, 0.3, 0.01, "suffix:s") var input_buffer_duration := 0.15
 
 @export var speed = 10
 ## Fraction of running speed available while steering slashes and spin finishers.
@@ -87,8 +100,7 @@ var death_pose: Array = []:
 
 @export_group("Attack")
 ## How long (s) every sword attack lasts: each animation is sped up or slowed
-## down to fit, whatever its own length. Meanwhile the player moves only with
-## the attack's own steps. A dash cancels it.
+## down to fit, whatever its own length. Roll, charge and slam can cancel it.
 ##
 ## Combo: the first attack is attack_slash_1. Pressing again late in an
 ## attack (from combo_input_window before its hit is done to its end) queues
@@ -113,11 +125,10 @@ var death_pose: Array = []:
 ## An enemy is in an attack's way when it is no further to the side of the
 ## attack's line than its radius plus this (m).
 @export var attack_path_margin: float = 0.3
-## Playback speed of the special (jump) attack. It lasts as long as its
-## animation at this speed; meanwhile the player leaps forward with it and
-## can't steer or attack, nor dash until it has landed (a dash then cancels
-## the rest).
+## Playback speed of the leap and its interruptible landing recovery.
 @export var special_attack_speed: float = 1.5
+## Seconds between Ground Slam starts, including flight and recovery.
+@export_range(0.0, 60.0, 0.1, "or_greater", "suffix:s") var special_cooldown := 5.0
 
 @export_group("Charge")
 ## How far the charge carries the player (m) when nothing is in the way. The
@@ -167,6 +178,12 @@ var pivot: Node3D:
 # Direction the player last moved (or attacked) in; dashes go this way when
 # standing still.
 var facing_direction: Vector3 = Vector3.FORWARD
+
+var _pending_action := Action.NONE
+var _pending_left := 0.0
+var _pending_direction := Vector3.ZERO
+## Aimed slams remember a ground point. Zero aim still means a full leap.
+var _pending_landing := Vector3.ZERO
 
 ## Also passed on to the model, which plays the roll while it is true (set
 ## by the simulation, by server corrections, and for other players by
@@ -238,8 +255,7 @@ var is_special_attacking: bool = false:
 			$Pivot/PlayerModel.special_direction = attack_direction
 			$Pivot/PlayerModel.special_attacking = value
 var special_elapsed: float = 0.0
-## The queued follow-up (see attack_queued) is the special attack.
-var queued_special: bool = false
+var special_cooldown_left := 0.0
 ## The roll's path (root motion) and length (s, at speed 1), from the model.
 var _dash_path := PackedVector2Array()
 var _dash_clip_length := 1.0
@@ -323,7 +339,7 @@ func _die(already_dead: bool) -> void:
 	is_dashing = false
 	is_charging = false
 	attack_queued = false
-	queued_special = false
+	_clear_pending()
 	$CollisionShape3D.set_deferred(&"disabled", true)
 	$Pivot/PlayerModel.die(death_pose[2], already_dead)
 
@@ -376,35 +392,19 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 	if is_dead:
 		return
 	direction = _clean_direction(direction)
-	dash_cooldown_left = max(dash_cooldown_left - delta, 0.0)
-	charge_cooldown_left = max(charge_cooldown_left - delta, 0.0)
+	dash_cooldown_left = _remaining(dash_cooldown_left, delta)
+	charge_cooldown_left = _remaining(charge_cooldown_left, delta)
+	special_cooldown_left = _remaining(special_cooldown_left, delta)
 
 	if direction != Vector3.ZERO:
 		facing_direction = direction
 
-	if charge_pressed and can_charge():
-		# Also cancels a primary attack in progress.
-		start_charge(_clean_direction(aim))
-	elif special_pressed:
-		if can_attack():
-			start_special(_clean_leap(aim))
-		elif is_attacking:
-			# Finish the combo with the special attack at the chain point.
-			attack_queued = true
-			queued_special = true
-			queued_aim = _clean_leap(aim)
-	elif attack_pressed:
-		if can_attack():
-			start_attack(_clean_direction(aim), COMBO_OPENER, direction)
-		elif is_attacking and not (attack_queued and queued_special) \
-				and attack_elapsed >= _chain_time() - combo_input_window:
-			# Combo: the next attack starts when this one's hit is done.
-			attack_queued = true
-			queued_special = false
-			queued_aim = _clean_direction(aim)
-	# A dash also cancels an attack in progress.
-	if dash_pressed and can_dash():
-		start_dash()
+	if _pending_action != Action.NONE:
+		_pending_left -= delta
+		if _pending_left < 0.0 and not is_zero_approx(_pending_left):
+			_clear_pending()
+	var request := requested_action(dash_pressed, attack_pressed, special_pressed, charge_pressed)
+	_resolve_action(request, direction, aim)
 
 	if is_charging:
 		process_charge(delta)
@@ -429,6 +429,104 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 	_move_ground(direction, speed, delta)
 
 
+## Avoid losing a tick to a small positive remainder at the cooldown boundary.
+static func _remaining(seconds: float, delta: float) -> float:
+	var left := seconds - delta
+	return 0.0 if left <= 0.0 or is_zero_approx(left) else left
+
+
+## The input reader needs the same winner to choose the one aim vector sent
+## with the buttons. It samples before this tick's cooldown decrement.
+func requested_action(roll: bool, primary: bool, slam: bool, charge: bool, advance := 0.0) -> Action:
+	if not (roll or primary or slam or charge):
+		return Action.NONE
+	# Prefer a ready action. Only consider an early press if none is ready.
+	for window: float in [advance, advance + input_buffer_duration]:
+		if roll and _remaining(dash_cooldown_left, window) == 0.0:
+			return Action.ROLL
+		if charge and _remaining(charge_cooldown_left, window) == 0.0:
+			return Action.CHARGE
+		if slam and _remaining(special_cooldown_left, window) == 0.0:
+			return Action.SLAM
+		if primary:
+			return Action.PRIMARY
+	return Action.NONE
+
+
+func _clear_pending() -> void:
+	_pending_action = Action.NONE
+	_pending_left = 0.0
+	_pending_direction = Vector3.ZERO
+	_pending_landing = Vector3.ZERO
+
+
+func _resolve_action(request: Action, direction: Vector3, aim: Vector3) -> void:
+	# Repeated sword presses must not displace a requested dodge.
+	if request == Action.PRIMARY and _pending_action == Action.ROLL:
+		request = Action.NONE
+	if request == Action.PRIMARY and is_attacking:
+		if attack_elapsed >= _chain_time() - combo_input_window:
+			_clear_pending()
+			attack_queued = true
+			queued_aim = _clean_direction(aim)
+		request = Action.NONE
+
+	if request != Action.NONE:
+		_pending_action = request
+		_pending_left = input_buffer_duration
+		_pending_direction = facing_direction
+		_pending_landing = Vector3.ZERO
+		if request == Action.SLAM:
+			var offset := _clean_leap(aim)
+			if offset != Vector3.ZERO:
+				_pending_landing = position + offset
+				_pending_direction = Vector3.ZERO
+		elif request != Action.ROLL:
+			var heading := _clean_direction(aim)
+			if heading != Vector3.ZERO:
+				_pending_direction = heading
+
+	if is_charging or is_dashing:
+		return
+	if is_special_attacking:
+		if special_elapsed < get_special_landed_time():
+			return
+		if direction != Vector3.ZERO:
+			is_special_attacking = false
+
+	match _pending_action:
+		Action.ROLL:
+			if dash_cooldown_left > 0.0:
+				return
+			if direction == Vector3.ZERO:
+				facing_direction = _pending_direction
+			start_dash()
+		Action.CHARGE:
+			if charge_cooldown_left > 0.0:
+				return
+			is_special_attacking = false
+			start_charge(_pending_direction)
+		Action.SLAM:
+			if special_cooldown_left > 0.0:
+				return
+			var offset := Vector3.ZERO
+			if _pending_direction == Vector3.ZERO:
+				offset = _pending_landing - position
+				offset.y = 0.0
+				# Reaching the point during a roll means leap in place.
+				if offset.length_squared() <= 0.000001:
+					offset = facing_direction * MIN_LEAP
+			else:
+				facing_direction = _pending_direction
+			start_special(offset)
+		Action.PRIMARY:
+			is_special_attacking = false
+			start_attack(_pending_direction, COMBO_OPENER, direction)
+		_:
+			return
+	_clear_pending()
+
+
 func _move_ground(direction: Vector3, limit: float, delta: float) -> void:
 	var target_velocity := direction * limit
 	var rate := acceleration if direction != Vector3.ZERO else deceleration
@@ -439,11 +537,13 @@ func _move_ground(direction: Vector3, limit: float, delta: float) -> void:
 
 ## Everything simulate() depends on, so another machine can continue from it.
 ## New fields go at the end: PlayerNetworking reads position and yaw by index.
+## Keep the former queued_special slot (17) reserved to preserve all indices.
 func get_sim_state() -> Array:
 	return [position, get_yaw(), facing_direction, is_dashing, dash_direction, dash_elapsed, dash_cooldown_left, velocity,
 		is_attacking, attack_elapsed, attack_direction, attack_index, attack_count, attack_queued, queued_aim,
-		is_special_attacking, special_elapsed, queued_special, combo_step, attack_reach,
-		is_charging, charge_direction, charge_travelled, charge_cooldown_left, is_dead, steering_slash]
+		is_special_attacking, special_elapsed, false, combo_step, attack_reach,
+		is_charging, charge_direction, charge_travelled, charge_cooldown_left, is_dead, steering_slash,
+		special_cooldown_left, _pending_action, _pending_left, _pending_direction, _pending_landing]
 
 
 func set_sim_state(state: Array) -> void:
@@ -464,7 +564,6 @@ func set_sim_state(state: Array) -> void:
 	queued_aim = state[14]
 	is_special_attacking = state[15]
 	special_elapsed = state[16]
-	queued_special = state[17]
 	combo_step = state[18]
 	attack_reach = state[19]
 	is_charging = state[20]
@@ -473,6 +572,11 @@ func set_sim_state(state: Array) -> void:
 	charge_cooldown_left = state[23]
 	is_dead = state[24]
 	steering_slash = state[25]
+	special_cooldown_left = state[26]
+	_pending_action = state[27]
+	_pending_left = state[28]
+	_pending_direction = state[29]
+	_pending_landing = state[30]
 
 
 ## Which way the capsule faces, as a rotation around the vertical axis.
@@ -499,11 +603,6 @@ func _clean_direction(direction: Vector3) -> Vector3:
 	return direction.normalized()
 
 #endregion
-
-
-func can_dash() -> bool:
-	return not is_dashing and not is_charging and dash_cooldown_left <= 0.0 \
-			and (not is_special_attacking or special_elapsed >= get_special_landed_time())
 
 
 ## A dash cancels an attack in progress, or the special attack once landed.
@@ -534,19 +633,12 @@ func process_dash(delta: float) -> void:
 
 #region Charge
 
-## Whether a charge can start now: off cooldown and not rolling, leaping or
-## already charging. It may cut a primary attack short.
-func can_charge() -> bool:
-	return not is_charging and not is_dashing and not is_special_attacking and charge_cooldown_left <= 0.0
-
-
 ## Charge: the player rushes charge_distance along `aim` (zero = the way it
 ## faces) at charge_speed, sword thrust ahead, damaging every enemy it passes.
 ## Walls and blocking enemies stop it early. Ends a primary attack it follows.
 func start_charge(aim: Vector3) -> void:
 	is_attacking = false
 	attack_queued = false
-	queued_special = false
 	combo_step = 0
 	charge_direction = aim if aim != Vector3.ZERO else facing_direction
 	charge_travelled = 0.0
@@ -610,10 +702,6 @@ func _attack_rate() -> float:
 	return _attack_lengths[attack_index] / attack_duration
 
 
-func can_attack() -> bool:
-	return not is_attacking and not is_dashing and not is_special_attacking and not is_charging
-
-
 ## Starts combo step `step` (see COMBO_*). `aim`: direction to strike in;
 ## zero = the way the player faces.
 func start_attack(aim: Vector3, step: int, direction: Vector3) -> void:
@@ -649,12 +737,8 @@ func process_attack(direction: Vector3, delta: float) -> void:
 		_follow_root_motion(_attack_paths[attack_index], from, to, attack_direction, delta, attack_reach)
 	_follow_root_rotation(_attack_yaws[attack_index], to, not steering_slash)
 	_apply_attack_hits(from, to)
-	if attack_queued and attack_elapsed >= (_chain_time() if queued_special else _combo_time()):
-		# Straight into the next attack.
-		if queued_special:
-			start_special(queued_aim)
-		else:
-			start_attack(queued_aim, _next_combo_step(), direction)
+	if attack_queued and attack_elapsed >= _combo_time():
+		start_attack(queued_aim, _next_combo_step(), direction)
 	elif attack_elapsed >= get_attack_duration():
 		is_attacking = false
 		combo_step = 0
@@ -679,8 +763,7 @@ func _reach_along(direction: Vector3) -> float:
 	return AttackTargeting.reach_along(get_tree(), global_position, direction, _body_radius(), attack_stop_gap, attack_path_margin)
 
 
-## When (s into the current attack) its hit is done and a queued special
-## attack takes over (presses count from combo_input_window before it).
+## End of the current strike (s), used to time the primary combo window.
 func _chain_time() -> float:
 	return _attack_strike_ends[attack_index] / _attack_rate()
 
@@ -734,14 +817,14 @@ func get_special_duration() -> float:
 
 
 ## When (s after it starts) the special attack has landed and its hit is done;
-## from then on a dash cancels the rest (the recovery).
+## from then on movement or a ready action cancels the recovery.
 func get_special_landed_time() -> float:
 	return _special_strike_end / special_attack_speed
 
 
 ## Jump attack: the player leaps forward along the attack direction with the
-## animation (root motion and rotation) and can't steer or attack until it
-## ends, nor dash until it has landed. `aim`: where to land, as a ground
+## animation (root motion and rotation) and can't steer or act until landing.
+## `aim`: where to land, as a ground
 ## offset from the player: its direction is where to strike, its length how
 ## far to leap (the leap's full length at most; enemies in the way don't stop
 ## it, so the player can land in the middle of a pack). Zero = a full leap the
@@ -751,7 +834,7 @@ func start_special(aim: Vector3) -> void:
 	is_attacking = false
 	attack_queued = false
 	combo_step = 0
-	queued_special = false
+	special_cooldown_left = special_cooldown
 	special_elapsed = 0.0
 	attack_direction = aim.normalized() if aim != Vector3.ZERO else facing_direction
 	attack_reach = aim.length() if aim != Vector3.ZERO else -1.0
