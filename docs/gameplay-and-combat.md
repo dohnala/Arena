@@ -60,7 +60,12 @@ choosing targets and applying hits. Surviving players can still draw aggro.
 - Every clip is stretched to `attack_duration` (1 s).
 - A press in the last `combo_input_window` (0.2 s) before the hit is done, or later, queues the next attack. Earlier presses are ignored.
 - `attack_speed` (1.5 per second) sets when a queued attack starts. It never cuts off a hit, which caps it near 3 per second.
-- The player moves only with the clip's own steps, and stops 0.3 m from an enemy in the way (`attack_reach`).
+- All three combo steps can be steered at 60% of run speed (6 m/s, `slash_speed_ratio`). Movement can begin mid-swing.
+  The first two slashes use measured stride length and actual travel for leg cadence.
+  The hit sector follows the player but keeps the aim supplied with the press. The next swing uses its own aim.
+- Without movement input a primary attack uses the clip's own steps, stopping 0.3 m from enemies.
+  Once steering takes over, releasing movement brakes without resuming the lunge. Each new slash checks input again.
+  Both spins retain their full-body rotation. A roll after braking follows the last movement direction.
 - Roll, charge and a queued special can follow or cancel it.
 
 ### Special attack (Ground Slam)
@@ -80,6 +85,7 @@ choosing targets and applying hits. Surviving players can still draw aggro.
 
 - **Mouse:** the enemy under the cursor (0.4 m margin), else the floor under the cursor.
 - **Gamepad:** an enemy within 4 m and 60° of the stick or facing, favouring the last target. For the charge the range is the charge distance.
+  A queued primary retains the previous in-range enemy if the movement stick points away and finds no new target.
 - Aim is worked out on the client and sent as a direction, because the server has no camera.
 
 ### Hits

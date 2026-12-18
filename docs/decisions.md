@@ -38,8 +38,10 @@ restarting effects.
 
 ## Root motion taken from the clips
 
-Attacks and rolls move the player along the clip's own path, stored as metadata, so feet don't slide and the server can
-compute it without animating. A constant speed looked wrong.
+Rolls, jumps and unsteered primary attacks follow the clip's path, stored as metadata
+so the server can compute it without animating. Steering overrides primary travel until
+the next swing. Ordinary slashes use directional legs and restore the authored turn
+at the spine. Spins retain the full-body animation so the feet turn with the sword.
 
 ## Short wind-ups
 

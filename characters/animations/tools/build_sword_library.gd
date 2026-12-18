@@ -1,6 +1,8 @@
 extends SceneTree
 ## Builds res://characters/animations/sword_and_shield.res: one AnimationLibrary
 ## with the Warrior's moves, hit reaction, deaths and authored charge pose.
+## Directional runs also store stride_m measured on the equipped Warrior.
+## In-place FBXs have no root travel from which to infer their speed.
 ##
 ## Each source FBX in characters/animations/mixamo/ is imported on its own as an
 ## AnimationLibrary, retargeted to Godot's humanoid profile with
@@ -95,6 +97,9 @@ const CLIPS := {
 	PACK + "Idle_4.fbx": ["idle_4", true],
 	# Locomotion.
 	PACK + "Run.fbx": ["run", true],
+	PACK + "Run_Backward.fbx": ["run_backward", true],
+	PACK + "Run_Strafe_Left.fbx": ["run_left", true],
+	PACK + "Run_Strafe_Right.fbx": ["run_right", true],
 	# Attacks.
 	PACK + "Attack_Slash_Right_To_Left.fbx": ["attack_slash_1", false],
 	PACK + "Attack_Slash_Left_To_Right.fbx": ["attack_slash_2", false],
@@ -221,8 +226,39 @@ func _bake_charge(library: AnimationLibrary) -> Animation:
 				_: value = skeleton.get_bone_pose_scale(bone)
 			charge.track_insert_key(entry[0], time, value)
 	charge.set_meta(&"root_velocity", Vector3.ZERO)
+	player.active = true
+	for clip: StringName in [&"run", &"run_backward", &"run_left", &"run_right"]:
+		_measure_stride(player, skeleton, clip)
 	model.queue_free()
 	return charge
+
+
+## Estimate ground speed from both toes near their lowest point. The median
+## rejects the occasional sample as the toe lifts or settles.
+func _measure_stride(player: AnimationPlayer, skeleton: Skeleton3D, clip: StringName) -> void:
+	var key := StringName("sword/" + clip)
+	var animation := player.get_animation(key)
+	player.play(key)
+	var steps := roundi(animation.length * ROOT_MOTION_FPS)
+	var speeds: Array[float] = []
+	for foot: StringName in [&"LeftToes", &"RightToes"]:
+		var bone := skeleton.find_bone(foot)
+		var samples := PackedVector3Array()
+		var low := INF
+		for i in steps + 1:
+			player.seek(animation.length * i / steps, true)
+			var toe := skeleton.to_global(skeleton.get_bone_global_pose(bone).origin)
+			samples.append(toe)
+			low = minf(low, toe.y)
+		for i in steps:
+			var a := samples[i]
+			var b := samples[i + 1]
+			if maxf(a.y, b.y) <= low + 0.04:
+				speeds.append(Vector2(a.x - b.x, a.z - b.z).length() * steps / animation.length)
+	speeds.sort()
+	var stride := speeds[speeds.size() / 2] * animation.length
+	animation.set_meta(&"stride_m", stride)
+	print("[Stride] %s %.3f m per cycle" % [clip, stride])
 
 
 ## Where original clip time `time` lands once the wind-up (up to `end`) plays

@@ -79,14 +79,19 @@ All humanoids are retargeted to Godot's humanoid skeleton (`%GeneralSkeleton`), 
 
 | Library | Source | Used for |
 |---|---|---|
-| `characters/animations/sword_and_shield.res` | 14 Mixamo sources plus `attack_charge` authored in code | Warrior |
+| `characters/animations/sword_and_shield.res` | 17 Mixamo sources plus `attack_charge` authored in code | Warrior |
 | `enemies/temple_husk/temple_husk_animations.res` | Mixamo zombie clips | Husk |
 | `enemies/ravager/ravager_animations.res` | Mixamo mutant clips | Ravager |
 | `addons/Animation Library[Standard]` | Quaternius, CC0, 46 clips | The sword grip pose |
 
-The Warrior keeps four idles, run, roll, two slashes, two spin finishers,
+The Warrior keeps four idles, four directional runs, roll, two slashes, two spin finishers,
 Ground Slam, charge, two deaths and Reaction_Hit_Small. The four primary attack inputs in the animation tree supply
 the indices used in multiplayer. Keep their order when changing the library.
+
+The sword build measures `stride_m` for each run from low toe samples on the scaled Warrior.
+Rebuild after changing his scale or proportions. The three in-place sources have no useful
+root travel. The preview synchronizes the four cycles on a one-second timeline and blends
+adjacent directions by the number of cycles needed along each axis.
 Name attack sources by kind and variant, e.g. `Attack_Spin_Low.fbx`.
 `Attack_Slash_Right_To_Left` opens the combo and `Attack_Slash_Left_To_Right`
 is the backhand. The builder maps these to the existing gameplay clip names.

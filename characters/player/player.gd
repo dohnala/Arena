@@ -2,6 +2,8 @@ class_name Player
 extends CharacterBody3D
 ## A player: movement and dash rules. Its look and animation live in
 ## Pivot/PlayerModel, which only follows how the player moves.
+## Movement takes over primary attack travel until the next swing. Spins
+## keep their authored turn without rotating the movement or roll direction.
 ##
 ## The node is named after the owner's peer id. It doesn't decide by itself
 ## when to move: its Networking child (PlayerNetworking) calls simulate() once
@@ -22,6 +24,8 @@ const PLAYER_LAYER := 1 << 1
 const WORLD_LAYER := 1 << 0
 
 @export var speed = 10
+## Fraction of running speed available while steering slashes and spin finishers.
+@export_range(0.1, 1.0, 0.05) var slash_speed_ratio := 0.6
 ## How fast the player speeds up towards `speed`, in m/s². 70 reaches full
 ## speed in about 0.15 s: still snappy, but the legs have time to get going.
 @export var acceleration: float = 70.0
@@ -183,6 +187,8 @@ var dash_cooldown_left: float = 0.0
 var is_attacking: bool = false:
 	set(value):
 		is_attacking = value
+		if not value:
+			steering_slash = false
 		_show_attack()
 var attack_index: int = 0:
 	set(value):
@@ -201,6 +207,12 @@ var attack_direction: Vector3 = Vector3.ZERO
 ## the special attack as far as it was aimed (see start_special()); -1 = no
 ## limit.
 var attack_reach: float = -1.0
+## Latched even after braking so a partial lunge never resumes mid-swing.
+var steering_slash := false:
+	set(value):
+		steering_slash = value
+		if is_node_ready():
+			($Pivot/PlayerModel as PlayerModel).steering_slash = value
 var attack_elapsed: float = 0.0
 ## Which step of the combo the current attack is (see COMBO_*).
 var combo_step: int = 0
@@ -279,6 +291,7 @@ func _ready() -> void:
 	_apply_color()
 	var model: PlayerModel = $Pivot/PlayerModel
 	model.run_speed = speed
+	model.slash_speed = speed * slash_speed_ratio
 	model.configure_dash(dash_duration)
 	_dash_path = model.get_dash_root_motion()
 	_dash_clip_length = model.get_dash_length()
@@ -382,7 +395,7 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 			queued_aim = _clean_leap(aim)
 	elif attack_pressed:
 		if can_attack():
-			start_attack(_clean_direction(aim), COMBO_OPENER)
+			start_attack(_clean_direction(aim), COMBO_OPENER, direction)
 		elif is_attacking and not (attack_queued and queued_special) \
 				and attack_elapsed >= _chain_time() - combo_input_window:
 			# Combo: the next attack starts when this one's hit is done.
@@ -402,7 +415,7 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 		return
 
 	if is_attacking:
-		process_attack(delta)
+		process_attack(direction, delta)
 		return
 
 	if is_dashing:
@@ -413,8 +426,11 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 		# Setting the basis property will affect the rotation of the node.
 		pivot.basis = Basis.looking_at(direction)
 
-	# Ease the ground velocity towards the target instead of jumping to it.
-	var target_velocity: Vector3 = direction * speed
+	_move_ground(direction, speed, delta)
+
+
+func _move_ground(direction: Vector3, limit: float, delta: float) -> void:
+	var target_velocity := direction * limit
 	var rate := acceleration if direction != Vector3.ZERO else deceleration
 	var ground_velocity := Vector3(velocity.x, 0, velocity.z).move_toward(target_velocity, rate * delta)
 	velocity = Vector3(ground_velocity.x, 0, ground_velocity.z)
@@ -427,7 +443,7 @@ func get_sim_state() -> Array:
 	return [position, get_yaw(), facing_direction, is_dashing, dash_direction, dash_elapsed, dash_cooldown_left, velocity,
 		is_attacking, attack_elapsed, attack_direction, attack_index, attack_count, attack_queued, queued_aim,
 		is_special_attacking, special_elapsed, queued_special, combo_step, attack_reach,
-		is_charging, charge_direction, charge_travelled, charge_cooldown_left, is_dead]
+		is_charging, charge_direction, charge_travelled, charge_cooldown_left, is_dead, steering_slash]
 
 
 func set_sim_state(state: Array) -> void:
@@ -456,6 +472,7 @@ func set_sim_state(state: Array) -> void:
 	charge_travelled = state[22]
 	charge_cooldown_left = state[23]
 	is_dead = state[24]
+	steering_slash = state[25]
 
 
 ## Which way the capsule faces, as a rotation around the vertical axis.
@@ -599,7 +616,7 @@ func can_attack() -> bool:
 
 ## Starts combo step `step` (see COMBO_*). `aim`: direction to strike in;
 ## zero = the way the player faces.
-func start_attack(aim: Vector3, step: int) -> void:
+func start_attack(aim: Vector3, step: int, direction: Vector3) -> void:
 	combo_step = step
 	attack_index = _attack_clip_for(step)
 	attack_count += 1
@@ -608,27 +625,36 @@ func start_attack(aim: Vector3, step: int) -> void:
 	attack_direction = aim if aim != Vector3.ZERO else facing_direction
 	attack_reach = _reach_along(attack_direction)
 	_hit_enemies.clear()
-	facing_direction = attack_direction
-	velocity = Vector3.ZERO
+	steering_slash = direction != Vector3.ZERO
+	if steering_slash:
+		velocity = velocity.limit_length(speed * slash_speed_ratio)
+	else:
+		facing_direction = attack_direction
+		velocity = Vector3.ZERO
 	pivot.basis = Basis.looking_at(attack_direction)
 	is_attacking = true
 
 
-func process_attack(delta: float) -> void:
-	# The player follows the attack's own steps and turns (root motion and
-	# rotation) and otherwise stands still until it ends.
+func process_attack(direction: Vector3, delta: float) -> void:
 	var before := attack_elapsed
 	attack_elapsed = min(attack_elapsed + delta, get_attack_duration())
 	var rate := _attack_rate()
-	_follow_root_motion(_attack_paths[attack_index], _root_clip_time(before, rate), _root_clip_time(attack_elapsed, rate), attack_direction, delta, attack_reach)
-	_follow_root_rotation(_attack_yaws[attack_index], _root_clip_time(attack_elapsed, rate))
-	_apply_attack_hits(_root_clip_time(before, rate), _root_clip_time(attack_elapsed, rate))
+	if direction != Vector3.ZERO and not steering_slash:
+		steering_slash = true
+	var from := _root_clip_time(before, rate)
+	var to := _root_clip_time(attack_elapsed, rate)
+	if steering_slash:
+		_move_ground(direction, speed * slash_speed_ratio, delta)
+	else:
+		_follow_root_motion(_attack_paths[attack_index], from, to, attack_direction, delta, attack_reach)
+	_follow_root_rotation(_attack_yaws[attack_index], to, not steering_slash)
+	_apply_attack_hits(from, to)
 	if attack_queued and attack_elapsed >= (_chain_time() if queued_special else _combo_time()):
 		# Straight into the next attack.
 		if queued_special:
 			start_special(queued_aim)
 		else:
-			start_attack(queued_aim, _next_combo_step())
+			start_attack(queued_aim, _next_combo_step(), direction)
 	elif attack_elapsed >= get_attack_duration():
 		is_attacking = false
 		combo_step = 0
@@ -777,16 +803,17 @@ func _follow_root_motion(path: PackedVector2Array, from: float, to: float, forwa
 
 
 ## Turns the player by a root-rotation `yaws` (see PlayerModel.get_root_yaw())
-## at clip time `time`, relative to the attack direction. The facing follows,
-## so after the attack the player faces where the body ended up.
-func _follow_root_rotation(yaws: PackedFloat32Array, time: float) -> void:
+## at clip time `time`, relative to the attack direction. During a steered
+## spin keep the last movement direction available for a roll after braking.
+func _follow_root_rotation(yaws: PackedFloat32Array, time: float, update_facing := true) -> void:
 	if yaws.is_empty():
 		return
 	var f := clampf(time * PlayerModel.ROOT_MOTION_FPS, 0.0, yaws.size() - 1)
 	var i := int(f)
 	var yaw := yaws[yaws.size() - 1] if i >= yaws.size() - 1 else lerpf(yaws[i], yaws[i + 1], f - i)
 	pivot.basis = Basis(Vector3.UP, yaw) * Basis.looking_at(attack_direction)
-	facing_direction = -pivot.basis.z
+	if update_facing:
+		facing_direction = -pivot.basis.z
 
 
 ## Offset along a root-motion path at clip time `time` (interpolated).

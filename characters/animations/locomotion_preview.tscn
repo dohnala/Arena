@@ -1,0 +1,56 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://characters/animations/locomotion_preview.gd" id="1"]
+[ext_resource type="PackedScene" path="res://characters/player/player_model.tscn" id="2"]
+
+[sub_resource type="Shader" id="Grid"]
+code = "shader_type spatial;
+varying vec2 world;
+void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz; }
+void fragment() {
+	vec2 edge = abs(fract(world + 0.5) - 0.5);
+	float line = 1.0 - smoothstep(0.004, 0.014, min(edge.x, edge.y));
+	ALBEDO = vec3(0.115, 0.156, 0.19) + line * 0.055;
+	ROUGHNESS = 1.0;
+}"
+
+[sub_resource type="ShaderMaterial" id="Material"]
+shader = SubResource("Grid")
+
+[sub_resource type="PlaneMesh" id="Plane"]
+material = SubResource("Material")
+size = Vector2(50, 50)
+
+[node name="LocomotionPreview" type="Node3D"]
+script = ExtResource("1")
+
+[node name="PlayerModel" parent="." instance=ExtResource("2")]
+position = Vector3(0, 1, 0)
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+mesh = SubResource("Plane")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+projection = 1
+size = 7.0
+position = Vector3(0, 9, 8)
+rotation_degrees = Vector3(-45, 0, 0)
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-50, -40, 0)
+light_energy = 1.6
+shadow_enabled = true
+
+[node name="Fill" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-30, 140, 0)
+light_energy = 0.8
+
+[node name="CanvasLayer" type="CanvasLayer" parent="."]
+
+[node name="Readout" type="Label" parent="CanvasLayer"]
+offset_left = 36.0
+offset_top = 30.0
+theme_override_colors/font_color = Color(0.94, 0.95, 0.94, 1)
+theme_override_colors/font_outline_color = Color(0.06, 0.09, 0.11, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 26

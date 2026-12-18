@@ -44,6 +44,12 @@ and a `SteamLobbyService` without changing game code. Neither exists yet.
 | `INTERPOLATED` | Other clients | Shows snapshots 6 ticks in the past, blended |
 
 A snapshot is `[server tick, last input used] + Player.get_sim_state()`.
+Protocol 27 appends `steering_slash` at state index 25 (snapshot index 27). Restore it on
+replay even when velocity is zero. Remote players use the interpolator's discrete `extra`
+field to switch the leg animation on the same tick as the change of movement.
+Protocol 28 keeps the snapshot layout and lowers the predicted slash speed from 8 to 6 m/s.
+Protocol 29 uses the same flag for both spins. Predict their travel from movement input
+while applying the baked turn to the pivot independently of the player's roll direction.
 
 ### Changing the player simulation
 

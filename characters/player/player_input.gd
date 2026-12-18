@@ -2,6 +2,8 @@ class_name PlayerInput
 extends Node
 ## Reads what the local player presses. Only used on the owner's machine (and
 ## offline); PlayerNetworking sends the result to the server.
+## During a primary chain the stick can steer away from the previous target.
+## A new enemy in the stick cone takes priority over that fallback.
 
 ## The local player switched between mouse / keyboard and a gamepad.
 signal using_mouse_changed(using_mouse: bool)
@@ -113,7 +115,14 @@ func _read_aim(move_direction: Vector3, leap: bool, charge: bool = false) -> Vec
 		if not is_instance_valid(_target):
 			_target = null
 		var reach := player.charge_distance if charge else assist_range
-		_target = AttackTargeting.pick_in_cone(get_tree(), player.global_position, axis, reach, assist_half_angle, _target)
+		var previous := _target
+		_target = AttackTargeting.pick_in_cone(get_tree(), player.global_position, axis, reach, assist_half_angle, previous)
+		if _target == null and player.is_attacking and not leap and not charge and previous != null \
+				and previous.is_inside_tree() and previous.is_in_group(AttackTargeting.ENEMY_GROUP):
+			var offset := previous.global_position - player.global_position
+			offset.y = 0.0
+			if offset.length() <= reach + AttackTargeting.radius_of(previous):
+				_target = previous
 		if _target == null:
 			return Vector3.ZERO
 	if _target != null:

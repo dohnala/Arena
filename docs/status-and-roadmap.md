@@ -1,9 +1,22 @@
 # Vision, status and roadmap
 
-Development snapshot on 2026-12-18, game version 0.2.0, network protocol 26.
+Development snapshot on 2026-12-18, game version 0.2.0, network protocol 29.
 Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
 ## The game
+
+**Phase 1B approved at 60% speed. Phase 1C awaits owner playtesting.** Run `main.tscn`
+offline to steer all three combo steps at 6 m/s, including both spinning finishers.
+Wait for approval before moving to Phase 2.
+
+**Phase 1A approved.** For the movement-only test open
+`characters/animations/temple_locomotion.tscn` and press F6. This offline test starts in
+mouse aim with the normal follow camera and player collision. AI and combat are disabled.
+For the grid open `characters/animations/locomotion_preview.tscn`
+and press F6. WASD moves at up to 8 m/s on a metre grid, F switches between fixed and mouse
+facing, Space toggles quarter speed and Esc exits. Mouse facing uses the camera ray at the
+Warrior's pivot height so moving the cursor up faces up. This standalone preview leaves the arena
+unchanged.
 
 **Arena is an isometric action game in the spirit of *Hades*, played online by up to three people.**
 Players run, roll and fight undead temple guardians with melee combos in one room, the Ancient Temple.
@@ -57,7 +70,7 @@ Ravager stops at 3.4 m, hits up to 3.7 m and aims to land 3 m from the player.
 Retreating beyond 5.2 m cancels remaining swings
 and triggers a jump attempt. The temple has one [server-controlled Ravager](gameplay-and-combat.md#ravager),
 with the five husks removed and waves disabled for testing. Run main.tscn offline or use a matching
-protocol 26 client and server. Stages 1–3 were approved. Spawn VFX are on hold.
+protocol 29 client and server. Stages 1–3 were approved. Spawn VFX are on hold.
 
 | Feature | What exists | What is missing |
 |---|---|---|

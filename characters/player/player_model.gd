@@ -22,6 +22,10 @@ extends Node3D
 ##       1 → Sprint: run → TimeScale "Rate"
 ##     Dash: roll_quick → TimeScale "Rate"
 ##     Attack: Transition "Select" over the single attacks → TimeScale "Rate"
+##       Steered slashes overlay directional hips and legs after Rate so
+##       foot cadence follows ground travel and the player's slash speed limit.
+##       SlashTwist restores the swing's hip turn above the running legs.
+##       Both spins keep their full-body footwork even when steered.
 ##     Special: attack_jump → TimeScale "Rate" (the special attack; entered
 ##       from Locomotion, Attack or the roll's get-up)
 ## The sprint weight reaches 1 at `run_speed` (the player's top speed). The
@@ -35,6 +39,13 @@ extends Node3D
 ## Ground speed at which the model is fully in the Sprint pose. Player sets it
 ## to its own top speed.
 @export var run_speed := 10.0
+## Set by Player alongside run_speed so both animation and physics use the same cap.
+var slash_speed: float
+var steering_slash := false
+var _legs: DirectionalLocomotion
+var _twist: SlashTwist
+var _leg_weight := 0.0
+var _draw_velocity := Vector3.ZERO
 ## The run's stride on this body relative to the clip's recorded travel
 ## speed. Retargeting scales movement by hip height, not leg length, so a body
 ## with different leg proportions strides a little differently; measured from
@@ -202,6 +213,7 @@ func _ready() -> void:
 		_tree.active = false
 		set_process(false)
 		return
+	_install_slash_legs()
 	_sprint_ground_speed = _clip_ground_speed(_clip_of(&"Locomotion/Sprint")) * run_stride_correction
 	_last_heading = _parent_yaw()
 	_idle_clips = _selector_inputs(&"Locomotion/Idle")
@@ -217,6 +229,29 @@ func _ready() -> void:
 	_reaction.setup(_tree.get_animation(&"sword/reaction_hit_small"))
 
 
+## Clone the graph before wiring in per-model nodes. Other Warriors and
+## the headless simulation still read the original selector and timings.
+func _install_slash_legs() -> void:
+	var states: AnimationNodeStateMachine = _tree.tree_root.duplicate()
+	var attack: AnimationNodeBlendTree = states.get_node(&"Attack").duplicate()
+	_legs = DirectionalLocomotion.new()
+	var blend := AnimationNodeBlend2.new()
+	blend.filter_enabled = true
+	for bone in ["Hips", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftToes",
+			"RightUpperLeg", "RightLowerLeg", "RightFoot", "RightToes"]:
+		blend.set_filter_path(NodePath("%GeneralSkeleton:" + bone), true)
+	attack.add_node(&"Legs", _legs)
+	attack.add_node(&"Stride", blend)
+	attack.disconnect_node(&"output", 0)
+	attack.connect_node(&"Stride", 0, &"Rate")
+	attack.connect_node(&"Stride", 1, &"Legs")
+	attack.connect_node(&"output", 0, &"Stride")
+	states.replace_node(&"Attack", attack)
+	_tree.tree_root = states
+	_twist = SlashTwist.new()
+	_body.get_node("%GeneralSkeleton").add_child(_twist)
+
+
 func react_to_hit() -> void:
 	if _reaction:
 		_reaction.elapsed = 0.0
@@ -227,6 +262,7 @@ func die(index: int, already_dead: bool) -> void:
 	if not _reaction:
 		return
 	_reaction.active = false
+	_twist.active = false
 	set_process(false)
 	rotation.y = 0.0
 	_color_ring.hide()
@@ -244,6 +280,44 @@ func die(index: int, already_dead: bool) -> void:
 	if already_dead:
 		_tree.advance(0.0)
 		_tree.advance(_tree.get_animation("sword/death_%d" % index).length)
+
+
+## Strafe hips can point almost sideways. Restore the authored upper-body
+## orientation so the sword follows its baked arc even while backing away.
+class SlashTwist extends SkeletonModifier3D:
+	var clip: Animation
+	var track: int
+	var time := 0.0
+	var weight := 0.0
+	var previous := Quaternion.IDENTITY
+	var blend_time := 0.0
+	var hips: int
+	var spine: int
+
+	func _ready() -> void:
+		hips = get_skeleton().find_bone("Hips")
+		spine = get_skeleton().find_bone("Spine")
+
+	func start(animation: Animation) -> void:
+		if clip and weight > 0.0:
+			previous = clip.rotation_track_interpolate(track, time)
+			blend_time = 0.12 # Attack/Select crossfade (s).
+		else:
+			blend_time = 0.0
+		clip = animation
+		track = clip.find_track(^"%GeneralSkeleton:Hips", Animation.TYPE_ROTATION_3D)
+
+	func _process_modification_with_delta(delta: float) -> void:
+		if weight <= 0.0 or not clip:
+			return
+		var skeleton := get_skeleton()
+		var current := skeleton.get_bone_pose_rotation(hips)
+		var authored := clip.rotation_track_interpolate(track, time)
+		if blend_time > 0.0:
+			blend_time = maxf(0.0, blend_time - delta)
+			authored = previous.slerp(authored, 1.0 - blend_time / 0.12)
+		var correction := current.inverse() * current.slerp(authored, weight)
+		skeleton.set_bone_pose_rotation(spine, correction * skeleton.get_bone_pose_rotation(spine))
 
 
 ## Apply rotation differences from the clip's first frame after the action pose.
@@ -424,6 +498,8 @@ func set_attack(is_attacking: bool, index: int, count: int) -> void:
 	_tree.set(ATTACK_RATE_PARAM, _swing_rate)
 	_ease_turns_for = ATTACK_TURN_EASE  # Ease into the aim, then follow.
 	_swing_clip = StringName(clip)
+	if _twist:
+		_twist.start(_tree.get_animation(SWORD_LIBRARY + clip))
 	# The clip starts playing a physics tick later (the tree's switch).
 	_swing_time = -_swing_rate / Engine.physics_ticks_per_second
 
@@ -449,6 +525,8 @@ func _process(delta: float) -> void:
 	_update_facing(delta)
 	_update_animation(delta)
 	_update_sword_fx(delta)
+	_twist.time = maxf(0.0, _swing_time)
+	_twist.weight = _leg_weight if attacking else 0.0
 	# The charge burns the sword, leaves afterimages and kicks up dust while
 	# it lasts.
 	_charge_fx.set_active(charging)
@@ -524,10 +602,13 @@ func _update_speed(delta: float) -> void:
 	var position_now := get_parent_node_3d().get_global_transform_interpolated().origin
 	position_now.y = 0.0
 	var raw_speed := 0.0
+	var travel := Vector3.ZERO
 	if _has_last_position:
 		var moved := position_now.distance_to(_last_position)
 		if moved < TELEPORT_DISTANCE:
 			raw_speed = moved / delta
+			travel = (position_now - _last_position) / delta
+	_draw_velocity = _draw_velocity.lerp(travel, 1.0 - exp(-30.0 * delta))
 	_last_position = position_now
 	_has_last_position = true
 	# Frame times wobble; a very short filter keeps the rate from flickering.
@@ -551,6 +632,12 @@ func _update_facing(delta: float) -> void:
 
 
 func _update_animation(delta: float) -> void:
+	var moving_slash := attacking and steering_slash and not Player.FINISHERS.has(_swing_clip)
+	_leg_weight = move_toward(_leg_weight, 1.0 if moving_slash else 0.0, blend_speed * delta)
+	_tree.set("parameters/Attack/Stride/blend_amount", _leg_weight)
+	if _leg_weight > 0.0:
+		var local := get_global_transform_interpolated().basis.inverse() * _draw_velocity
+		_legs.update(_tree, Vector2(local.x, local.z), slash_speed, "parameters/Attack/Legs/")
 	_blend_value = lerpf(_blend_value, _speed, 1.0 - exp(-blend_speed * delta))
 	var sprint_weight := clampf(_blend_value / run_speed, 0.0, 1.0)
 	_tree.set(BLEND_PARAM, sprint_weight)
