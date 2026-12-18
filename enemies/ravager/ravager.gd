@@ -3,6 +3,8 @@ extends EnemyBody
 ## A blocking temple guardian. The server chooses a starting hand and
 ## two or three swipes with equal odds. Overlap the returning step with the next swipe's
 ## opening stance. Every swing and recovery uses swipe_speed.
+## Face the target before each swipe, then hold through recovery. EnemyBody sends the fixed
+## sector immediately so remote countdowns avoid the animation interpolation delay.
 ## A retreat can replace a follow-up swipe with a jump after the aggro delay.
 ## Approach distance and combo cutoff are centre distances independent of swipe reach.
 ## A jump leads a retreat more than a sidestep and locks at takeoff.
@@ -15,7 +17,7 @@ extends EnemyBody
 ## Swipe spray follows the active hand across the body. Jump spray is radial.
 ## Start the ash dissolve halfway through Die while the body settles.
 
-enum State { IDLE, RUN, TURN, SWIPE, JUMP, DEAD }
+enum State { IDLE, RUN, TURN, SWIPE, JUMP, DEAD, ALIGN }
 const CLIPS: Array[StringName] = [
 	&"idle", &"run", &"turn_left_90", &"turn_right_90",
 	&"attack_swipe_left", &"attack_swipe_right", &"attack_jump", &"die",
@@ -96,7 +98,6 @@ var _landed := false
 var _turn_start := 0.0
 var _takeoff_position := Vector3.ZERO
 var _flight := Vector3.ZERO
-var _warning: LandingWarning
 var _landing: RavagerLanding
 var _pending_landing := Vector3.INF
 var _warning_point := Vector3.ZERO
@@ -113,8 +114,6 @@ func _ready() -> void:
 	_setup_body(&"ravager", CLIPS)
 	if DisplayServer.get_name() != "headless":
 		_setup_fissures()
-		_warning = LandingWarning.new()
-		add_child(_warning)
 		_landing = RavagerLanding.new()
 		add_child(_landing)
 	_run_clip_speed = _clip_speed(&"run")
@@ -245,7 +244,14 @@ func _physics_process(delta: float) -> void:
 	_update_target()
 	match state:
 		State.SWIPE:
-			_update_swipe(delta)
+			_update_swipe()
+		State.ALIGN:
+			_stand()
+			if not target or _flat_to(target).length() > chain_distance:
+				_finish_combo()
+				_idle()
+			elif _aim_swipe(delta):
+				_next_swipe()
 		State.JUMP:
 			_update_jump(delta)
 		State.TURN:
@@ -287,9 +293,9 @@ func _pursue(delta: float) -> void:
 		return
 	if close:
 		_stand()
-		_face(direction, delta)
+		var aligned := _aim_swipe(delta)
 		_in_reach_time += delta
-		if _combo_left <= 0 and _in_reach_time >= attack_delay and _in_reach(target, attack_radius, attack_arc * 0.5):
+		if aligned and _combo_left <= 0 and _in_reach_time >= attack_delay:
 			_start_combo()
 		else:
 			_idle()
@@ -328,6 +334,13 @@ func _idle() -> void:
 		_begin(State.IDLE, &"idle", 1.0)
 
 
+func _aim_swipe(delta: float) -> bool:
+	var direction := _flat_to(target).normalized()
+	if delta > 0.0:
+		_face(direction, delta)
+	return (-global_basis.z).is_equal_approx(direction)
+
+
 func _start_combo() -> void:
 	_remaining = randi_range(2, 3)
 	_hand = randi_range(0, 1)
@@ -342,22 +355,29 @@ func _next_swipe() -> void:
 	_hand = 1 - _hand
 
 
-func _update_swipe(delta: float) -> void:
+func _update_swipe() -> void:
 	_stand()
 	var time := _animation.current_animation_position
 	var hit: float = _action.get_meta(&"hit_time")
-	if target and time < hit - 0.32:
-		_face(_flat_to(target).normalized(), delta)
-	if not _landed and (time >= hit or is_equal_approx(time, hit)):
-		_landed = true
+	if not _landed:
 		# Left swings towards local +X. Read the active clip, not the queued hand.
 		var across := 1.0 if _animation.assigned_animation == _clip(&"attack_swipe_left") else -1.0
+		if time < hit and not is_equal_approx(time, hit):
+			_update_swipe_warning(across, (hit - time) / swipe_speed, hit / swipe_speed)
+			return
+		_landed = true
+		_end_swipe_warning()
 		_strike(swipe, Vector3(across, -0.55, -0.32))
 	if time < (SWIPE_BLEND_START if _remaining > 0 else hit + chain_delay):
 		return
 	if _remaining > 0:
 		if target and _flat_to(target).length() <= chain_distance:
-			_next_swipe()
+			# Preserve the direct blend if still aligned. Otherwise leave the
+			# committed clip before turning, with no warning until the next swing.
+			if _aim_swipe(0.0):
+				_next_swipe()
+			else:
+				_begin(State.ALIGN, &"idle", 1.0)
 			return
 		# Commit once. If the leap is blocked, finish this swipe's recovery
 		# and take the normal combo cooldown, even if the player comes back.
@@ -511,12 +531,17 @@ func _finished(_clip_name: StringName) -> void:
 		State.SWIPE, State.JUMP:
 			if state == State.JUMP:
 				_jump_left = maxf(_jump_left, jump.cooldown)
-			_combo_left = swipe.cooldown
-			_in_reach_time = 0.0
+			_finish_combo()
 	_repath_left = 0.0
 	_idle()
 
 
+func _finish_combo() -> void:
+	_combo_left = swipe.cooldown
+	_in_reach_time = 0.0
+
+
 func _play_death() -> void:
+	_end_swipe_warning()
 	_end_warning()
 	_begin(State.DEAD, &"die", 1.0)

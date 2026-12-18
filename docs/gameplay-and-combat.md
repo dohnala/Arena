@@ -177,6 +177,10 @@ IDLE → player noticed → WALK → after 2–4 s → SCREAM → RUN (until it 
         hit during a wind-up, or a heavy hit from the front → STAGGER
 ```
 
+- Face the target before committing and hold through recovery. All three attacks use
+  the same fixed sector as the hit test. The two right-hand claws sweep a line across
+  it (1.03 and 1.28 s). The two-handed overhand expands an arc outwards (1.47 s).
+  The shared warning reads the clip's hit time and clears on hit, interruption or death.
 - A hit during an attack's wind-up interrupts it. After `max_interrupts` (1) the husk is **unstoppable** until one of its attacks reaches its hit moment. This stops players from locking it.
 - A hit of at least `heavy_impulse` (300) from the front staggers it harder, also outside an attack, but not during an unstoppable wind-up. "Front" is within 100° either side.
 - An attack's cooldown starts when the attack ends or is interrupted.
@@ -191,7 +195,7 @@ for tests, not placed in any level now.
 
 ### Ravager
 
-Run `main.tscn` offline to fight one placed Ravager. The animation preview hotkeys are retired.
+Run `main.tscn` offline to fight two Ravagers and three Temple Husks. The animation preview hotkeys are retired.
 Stage 3 defaults are provisional. Tune the inherited inspector properties and the Swipe and Jump
 `EnemyAttack` resources on `enemies/ravager/ravager.tscn`.
 
@@ -204,9 +208,17 @@ Stage 3 defaults are provisional. Tune the inherited inspector properties and th
   before the first swipe. The Ravager holds position if the player comes closer.
   Each swipe deals 3–5 once at frame 40 in a 120 degree sector reaching 3.2 m
   to the player's edge (3.7 m centre to centre). Stopping distance is capped just inside reach.
+  Each swipe draws the jump warning's red rim and fill over the forward sector
+  defined by attack_radius and attack_arc. Face the target before committing each
+  swing. Hold facing through recovery so a sidestep can clear the fixed cone. A line
+  sweeps from the active hand to the opposite edge over the clip's windup,
+  using playback position divided by hit_time. The entire sector hits at once.
+  Remote players receive the countdown directly from the server.
   All swings and recoveries use `swipe_speed` (1.45x). Check distance at frame 62
   and overlap the end of the returning step with the opposite clip's first nine
-  frames. Hits are 1.45 s apart and the third lands about 3.85 s after the opener starts.
+  frames if still aligned. Otherwise switch to idle and face the target at turn_speed
+  before starting the next swipe. Losing the target or exceeding chain_distance while
+  turning ends the combo. Hits are 1.45 s apart plus any realignment time.
   A planned jump after the last swipe uses `chain_delay` (0.35 clip seconds).
   Beyond `chain_distance` (5.2 m centre to centre),
   cancel the remaining swipes and try a jump regardless of the finisher roll. If blocked,

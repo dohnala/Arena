@@ -6,6 +6,7 @@ extends CharacterBody3D
 ## A single wound event lets each enemy render its own response to a hit.
 ## Enemies can hold their pose or keep animating during the shared ash dissolve.
 ## Dead players remain network viewers but are excluded from aggro and strikes.
+## Locked sector warnings count down independently of interpolated enemy poses.
 ## Strikes carry the attacking hand's travel for blood spray, never for movement.
 
 ## All enemies use layer 3. Blocking ones also use the player layer.
@@ -19,6 +20,8 @@ const SYNC_RATE := 20.0
 ## How far in the past (server ticks) clients show it, so they always blend
 ## between two updates they already have: two updates' worth, plus slack.
 const SYNC_DELAY_TICKS := 7.0
+## Refresh during scene loading, when the first warning can queue behind a slow frame.
+const SWIPE_REFRESH := 0.15 # Seconds.
 ## How often (s) it re-plans its path to a target that keeps moving.
 const REPATH_TIME := 0.25
 ## Cross-fade (s) into each kind of clip.
@@ -108,11 +111,18 @@ var _synced_tint := 0
 ## Server, spawned: whether a peer may get its updates yet (it has the enemy).
 var hears := Callable()
 
+var _warning: LandingWarning
+var _swipe_viewers := PackedInt32Array()
+var _refresh_at := 0.0
+
 var _library: StringName
 var _clips: Array[StringName]
 
 
 func _setup_body(library: StringName, clips: Array[StringName]) -> void:
+	if DisplayServer.get_name() != "headless":
+		_warning = LandingWarning.new()
+		add_child(_warning)
 	_library = library
 	_clips = clips
 	collision_layer = ENEMY_LAYER
@@ -180,6 +190,46 @@ func get_height() -> float:
 
 func blocks_movement() -> bool:
 	return false
+
+
+## Signed hand direction, or zero for an outward overhand countdown.
+func _update_swipe_warning(across: float, remaining: float, duration: float) -> void:
+	if _warning:
+		_warning.show_swipe(global_position, global_rotation.y, attack_radius, attack_arc, across, remaining, duration)
+	if Network.is_online():
+		var refresh := remaining <= _refresh_at
+		if refresh or _swipe_viewers.is_empty():
+			_refresh_at = remaining - SWIPE_REFRESH
+		for peer in _audience():
+			var first := peer not in _swipe_viewers
+			if first or refresh:
+				_rpc_swipe.rpc_id(peer, global_position, global_rotation.y, attack_radius,
+						attack_arc, across, remaining, duration)
+			if first:
+				_swipe_viewers.append(peer)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_swipe(at: Vector3, yaw: float, reach: float, arc: float, across: float, remaining: float, duration: float) -> void:
+	if _warning and not is_dead:
+		_warning.show_swipe(at, yaw, reach, arc, across, remaining, duration)
+
+
+func _end_swipe_warning() -> void:
+	if _warning:
+		_warning.cancel()
+	if multiplayer.is_server() and not _swipe_viewers.is_empty():
+		for peer in _audience():
+			if peer in _swipe_viewers:
+				_rpc_clear_swipe.rpc_id(peer)
+	_swipe_viewers.clear()
+	_refresh_at = 0.0
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_clear_swipe() -> void:
+	if _warning:
+		_warning.cancel()
 
 
 ## The players its attack reaches now: within attack_radius (to their body's

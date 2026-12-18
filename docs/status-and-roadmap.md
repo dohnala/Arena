@@ -1,9 +1,12 @@
 # Vision, status and roadmap
 
-Development snapshot on 2026-12-18, game version 0.2.0, network protocol 31.
+Development snapshot on 2026-12-18, game version 0.2.0, network protocol 33.
 Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
 ## The game
+
+Ravager and Temple Husk face the target before committing each swing and hold that facing through
+recovery. The Husk's two-handed overhand uses an expanding arc. The fixed red cone counts down to the server hit, including for late joins.
 
 **Phase 2 approved with a 150 ms input buffer.** The combo and buffered
 transitions ran at fixed 30, 60 and 120 FPS with injected mouse/keyboard and joypad
@@ -74,9 +77,9 @@ A red landing warning shows the damage radius and an expanding ring counts down 
 The landing scatters dust and loose stone over short dark fractures.
 Ravager stops at 3.4 m, hits up to 3.7 m and aims to land 3 m from the player.
 Retreating beyond 5.2 m cancels remaining swings
-and triggers a jump attempt. The temple has one [server-controlled Ravager](gameplay-and-combat.md#ravager),
-with the five husks removed and waves disabled for testing. Run main.tscn offline or use a matching
-protocol 31 client and server. Stages 1–3 were approved. Spawn VFX are on hold.
+and triggers a jump attempt. The temple has two [Ravagers](gameplay-and-combat.md#ravager) and
+three Temple Husks. Waves remain disabled. Run main.tscn offline or use a matching
+protocol 33 client and server. Stages 1–3 were approved. Spawn VFX are on hold.
 
 | Feature | What exists | What is missing |
 |---|---|---|

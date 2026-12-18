@@ -1,6 +1,8 @@
 class_name TempleHusk
 extends EnemyBody
 ## EnemyBody supplies targeting, navigation, combat geometry, health and wound sync.
+## Face the target before committing. Keep the cone fixed until impact,
+## interruption or death. Overhands count outwards and claws sweep across.
 ## The selected attack clip determines the direction of the Warrior's blood spray.
 ## Temple Husk: a small undead temple guardian, about the player's height.
 ## Small, so it doesn't block the player: the player runs (and charges)
@@ -298,8 +300,9 @@ func _think(delta: float) -> void:
 	if to_target.length() - PLAYER_RADIUS <= attack_radius * 0.9:
 		_in_reach_time += delta
 		_stand()
-		_face(to_target.normalized(), delta)
-		if _in_reach_time >= attack_delay and _can_attack() and _in_reach(target, attack_radius, attack_arc * 0.5):
+		var direction := to_target.normalized()
+		_face(direction, delta)
+		if _in_reach_time >= attack_delay and _can_attack() and (-global_basis.z).is_equal_approx(direction):
 			_start_attack()
 		elif state != State.IDLE:
 			_set_state(State.IDLE)
@@ -344,6 +347,8 @@ func _start_attack() -> void:
 
 ## The attack is over (finished or interrupted): its cooldown starts now.
 func _end_attack() -> void:
+	if not _attack_landed:
+		_end_swipe_warning()
 	if _attack >= 0:
 		_cooldowns[_attack] = attacks[_attack].cooldown
 	_attack = -1
@@ -361,8 +366,12 @@ func _update_attack() -> void:
 	if _attack_landed:
 		return
 	var hit_time: float = _animation.get_animation(_clip(_attack_clip)).get_meta(&"hit_time", 0.0)
-	if _animation.current_animation_position < hit_time:
+	var time := _animation.current_animation_position
+	if time < hit_time:
+		var across := 0.0 if _attack_clip == &"attack_3" else -1.0
+		_update_swipe_warning(across, hit_time - time, hit_time)
 		return
+	_end_swipe_warning()
 	_attack_landed = true
 	_interrupts_left = max_interrupts
 	# Right-hand sweep, descending claw, or two-handed downward slam.
@@ -442,6 +451,7 @@ func _start_clip(clip: StringName, blend: float) -> void:
 
 
 func _play_death() -> void:
+	_end_swipe_warning()
 	_shown_tint = EnemyDebug.Tint.NONE
 	for mesh: MeshInstance3D in $Body.find_children("*", "MeshInstance3D", true, false):
 		mesh.material_overlay = null

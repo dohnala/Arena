@@ -6,9 +6,9 @@ class_name GameInfo
 ## - Protocol version: bump PROTOCOL_VERSION whenever network messages or
 ##   synced data change in a way older builds can't understand.
 ## Clients and servers whose versions differ refuse to play together (Network).
-## Protocol 31 includes the pending action, lifetime and aim in prediction.
+## Protocol 33 shares locked sector warnings between Ravager and Temple Husk.
 
-const PROTOCOL_VERSION := 31
+const PROTOCOL_VERSION := 33
 
 
 static func get_game_name() -> String:

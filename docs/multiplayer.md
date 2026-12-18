@@ -87,6 +87,11 @@ and remote interpolation are unchanged.
 - Protocol 25 adds a landing flag to `_rpc_warning`. Only a confirmed impact
   carries the actual contact point and triggers debris. Clients wait for the
   interpolated jump to reach the ground. Cancelling on death leaves no mark.
+- Protocol 33 shares reliable `EnemyBody._rpc_swipe` between Ravager and Temple Husk with origin, yaw, reach, arc,
+  hand direction and remaining/total windup seconds. Start immediately, including
+  mid-swing joins. Refresh every 150 ms to catch up after loading without rewinding.
+  The server sends `_rpc_clear_swipe` on the strike tick, interruption or death.
+  A zero sweep direction indicates the Husk's two-handed overhand.
 - Send updates only to peers that have the arena loaded: those with a `Player` in the tree (`_audience()`).
 - **Placed enemies** are part of the level scene on every machine. Each client plays and removes a dead one itself.
 - **Spawned enemies** come from the spawner and the server removes them. Late joiners get them in their current place.
@@ -120,6 +125,16 @@ Spawned objects use a visibility filter so nothing is sent to a client whose are
 Offline play is the server role, so it hides prediction, sync and late-join problems. For anything networked, also run a
 server and two clients, with the second joining late and once with `--fake-lag=100`.
 Commands: [godot-and-ziva.md](godot-and-ziva.md#running).
+
+Protocol 33 Husk check used two rendered local clients, the second joining mid-swipe.
+With Ravager paused and both players in reach, all three clips reached full warning
+progress and cleared on the health-change frame on both clients.
+
+Protocol 32 swipe check used a dedicated server and two rendered local clients.
+The second joined during the first windup with --fake-lag=100. Both players spawned
+in reach, with jumps delayed and the opener delayed to time the join. Across six
+shared hits both clients saw full line progress and a hidden cone on the same
+render frame as both health changes. Fake lag applies to player networking only.
 
 Phase 2C, protocol 31: one local dedicated server and three staggered headless clients
 with 0, 100 and 180 ms of added round-trip lag. Interrupt a slash with Ground Slam,

@@ -15,6 +15,7 @@
 [ext_resource type="PackedScene" path="res://levels/ancient_temple/props/banner/banner.tscn" id="14_banner"]
 [ext_resource type="PackedScene" uid="uid://cbam26hy5s8yn" path="res://levels/ancient_temple/props/obstacle_block/obstacle_block.tscn" id="14_y2go8"]
 [ext_resource type="Material" uid="uid://byufng2y682qg" path="res://levels/ancient_temple/materials/abyss_rock_material.tres" id="15_abyss"]
+[ext_resource type="PackedScene" uid="uid://dwmsps5btknxj" path="res://enemies/temple_husk/temple_husk.tscn" id="17_husk"]
 [ext_resource type="PackedScene" uid="uid://cmyvi4s44sfec" path="res://enemies/ravager/ravager.tscn" id="17_ravager"]
 [ext_resource type="NavigationMesh" path="res://levels/ancient_temple/navigation_mesh.tres" id="18_navmesh"]
 [ext_resource type="Script" uid="uid://bsyeiy8tf8vpg" path="res://enemies/enemy_spawner.gd" id="19_spawner"]
@@ -302,6 +303,18 @@ navigation_mesh = ExtResource("18_navmesh")
 
 [node name="Ravager" parent="Enemies/Single" unique_id=2048828736 instance=ExtResource("17_ravager")]
 transform = Transform3D(-0.5, 0, -0.8660254, 0, 1, 0, 0.8660254, 0, -0.5, -2, 0, -10)
+
+[node name="TempleHusk" parent="Enemies/Single" instance=ExtResource("17_husk")]
+transform = Transform3D(0.6, 0, 0.8, 0, 1, 0, -0.8, 0, 0.6, 6, 0, 2)
+
+[node name="Ravager2" parent="Enemies/Single" instance=ExtResource("17_ravager")]
+transform = Transform3D(0.6, 0, -0.8, 0, 1, 0, 0.8, 0, 0.6, -8, 0, 6)
+
+[node name="TempleHusk2" parent="Enemies/Single" instance=ExtResource("17_husk")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -6, 0, 0)
+
+[node name="TempleHusk3" parent="Enemies/Single" instance=ExtResource("17_husk")]
+transform = Transform3D(-0.8, 0, 0.6, 0, 1, 0, -0.6, 0, -0.8, 4, 0, -6)
 
 [node name="Spawner" type="Node3D" parent="Enemies" unique_id=1535564090]
 script = ExtResource("19_spawner")

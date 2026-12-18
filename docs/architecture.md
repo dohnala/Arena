@@ -82,7 +82,7 @@ AncientTemple
 ├─ Bottom       the dark rock mass under the floor
 ├─ Navigation   NavigationRegion3D using navigation_mesh.tres
 └─ Enemies
-   ├─ Single    one placed Ravager for Stage 3 testing (temporarily replaces five Temple Husks)
+   ├─ Single    two Ravagers and three Temple Husks
    └─ Spawner   disabled for review, four Marker3D spawn points retained
 ```
 
