@@ -11,6 +11,7 @@ extends CharacterBody3D
 ## Enemies with directional wounds receive the sword arc for slashes and Ground Slam.
 ## The server locks the death position, facing and clip once. Dead players stay
 ## connected and visible but stop simulating and cannot be targeted.
+## Each enemy hit sends its own world-space spray direction to current viewers.
 
 ## Every Player is in this group.
 const GROUP := &"players"
@@ -45,6 +46,8 @@ signal health_changed(health: float, max_health: float)
 	set(value):
 		max_health = maxf(value, 1.0)
 		health = health  # Re-clamp.
+## Visual drops per enemy hit. Zero disables the spray locally.
+@export_range(0, 40) var blood_drop_count := 20
 @export_group("")
 
 ## Current health, 0..max_health. The server sets it to max_health when the
@@ -313,10 +316,25 @@ func _die(already_dead: bool) -> void:
 
 
 ## Server: the reaction is visual only, with no knockback or input lock.
-func take_damage(amount: float, _push := Vector3.ZERO) -> void:
+func take_damage(amount: float, blow := Vector3.ZERO) -> void:
 	if is_dead or amount <= 0.0 or not multiplayer.is_server():
 		return
+	if not blow.is_zero_approx():
+		_rpc_blood(blow)
+		if Network.is_online():
+			for viewer: Player in get_tree().get_nodes_in_group(GROUP):
+				if not viewer.is_local():
+					_rpc_blood.rpc_id(viewer.get_peer_id(), blow)
 	health -= amount
+
+
+## Anchor to the rendered chest, including prediction smoothing. Separate
+## one-shots keep simultaneous hits from overwriting one another.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_blood(blow: Vector3) -> void:
+	if DisplayServer.get_name() == "headless" or blood_drop_count == 0:
+		return
+	IchorSpray.burst_blood(self, pivot.global_position + Vector3.UP * 0.65, blow, blood_drop_count)
 
 
 ## The peer that controls this player (its node name).

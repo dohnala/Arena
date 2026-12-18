@@ -1,6 +1,6 @@
 # Vision, status and roadmap
 
-Development snapshot on 2026-12-18, game version 0.2.0, network protocol 25.
+Development snapshot on 2026-12-18, game version 0.2.0, network protocol 26.
 Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
 ## The game
@@ -53,15 +53,16 @@ All jumps wait 2 s after target acquisition by default.
 Jump aim leads retreats by 90% and sideways or approaching movement by 50%.
 A red landing warning shows the damage radius and an expanding ring counts down to impact.
 The landing scatters dust and loose stone over short dark fractures.
-Retreating beyond twice swipe reach cancels remaining swings
+Ravager stops at 3.4 m, hits up to 3.7 m and aims to land 3 m from the player.
+Retreating beyond 5.2 m cancels remaining swings
 and triggers a jump attempt. The temple has one [server-controlled Ravager](gameplay-and-combat.md#ravager),
 with the five husks removed and waves disabled for testing. Run main.tscn offline or use a matching
-protocol 25 client and server. Stages 1–3 were approved. Spawn VFX are on hold.
+protocol 26 client and server. Stages 1–3 were approved. Spawn VFX are on hold.
 
 | Feature | What exists | What is missing |
 |---|---|---|
 | Player health | At zero HP the Warrior falls, loses control and drops enemy aggro | No revive, respawn or healing |
-| Player hit reaction | Brief upper-body overlay during play | No input lock or pushback |
+| Player hit reaction | Brief upper-body overlay and directional blood spray on enemy hits | No input lock or pushback |
 | Damage modifiers | `roll_damage()`, `get_primary_attack_distance()` and `get_special_attack_distance()` are the places for them | No modifiers |
 | Enemy waves | Fixed interval, one enemy type, endless | No escalation, no end, no rewards |
 | Doors | `door_closed` prop | No open variant in the project, no unlocking |

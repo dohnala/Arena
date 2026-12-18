@@ -6,6 +6,7 @@ extends CharacterBody3D
 ## A single wound event lets each enemy render its own response to a hit.
 ## Enemies can hold their pose or keep animating during the shared ash dissolve.
 ## Dead players remain network viewers but are excluded from aggro and strikes.
+## Strikes carry the attacking hand's travel for blood spray, never for movement.
 
 ## All enemies use layer 3. Blocking ones also use the player layer.
 const ENEMY_LAYER := 1 << 2
@@ -195,12 +196,18 @@ func players_in_reach(reach := -1.0, arc := -1.0) -> Array[Node3D]:
 	return result
 
 
-func _strike(attack: EnemyAttack, reach := -1.0, arc := -1.0) -> void:
+## Local swing vectors follow the hand across the hit frame. Area hits radiate
+## from the actual impact point, independently for each affected player.
+func _strike(attack: EnemyAttack, local_swing := Vector3.ZERO, reach := -1.0, arc := -1.0) -> void:
 	if not multiplayer.is_server() or is_dead:
 		return
 	for player in players_in_reach(reach, arc):
-		if player.has_method(&"take_damage"):
-			player.take_damage(attack.roll_damage())
+		var blow := global_basis * local_swing
+		if blow.is_zero_approx():
+			blow = _flat_to(player)
+			if blow.is_zero_approx():
+				blow = -global_basis.z
+		player.take_damage(attack.roll_damage(), blow.normalized())
 
 
 ## Keep a target to the leash. Only reacquire when it leaves or disconnects.

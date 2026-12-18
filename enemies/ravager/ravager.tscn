@@ -36,7 +36,7 @@ leash_range = 30.0
 attack_delay = 0.25
 run_speed = 5.5
 turn_speed = 8.0
-attack_radius = 2.6
+attack_radius = 3.2
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=544091256]
 

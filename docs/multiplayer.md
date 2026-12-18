@@ -14,6 +14,7 @@ Implemented: client plus dedicated server, up to 3 players. There is no listen s
 | Enemy AI, movement, attacks | Server only | `_rpc_state`, 20 per second, unreliable |
 | Enemy health and death | Server | `_rpc_set_health`, reliable; on joining, `_rpc_placed_enemies` and `_rpc_restore_health` |
 | Wound effects | Server | `EnemyBody._rpc_wound`, reliable |
+| Warrior blood | Server | Protocol 26 adds reliable `Player._rpc_blood` with the world-space direction of each confirmed hit. Current arena viewers draw the spray locally. Late joiners skip past sprays. |
 | Which enemies spawn, where | Server | `MultiplayerSpawner` inside `EnemySpawner` |
 | Lobby membership | Server (`LobbyServer`) | Reliable RPCs on `/root/Network/Lobby` |
 | Camera, HUD, effects, animation | Each machine itself | Not sent |

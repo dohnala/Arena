@@ -1,6 +1,7 @@
 class_name TempleHusk
 extends EnemyBody
 ## EnemyBody supplies targeting, navigation, combat geometry, health and wound sync.
+## The selected attack clip determines the direction of the Warrior's blood spray.
 ## Temple Husk: a small undead temple guardian, about the player's height.
 ## Small, so it doesn't block the player: the player runs (and charges)
 ## straight through it. Its own collision keeps it on the level and apart
@@ -364,7 +365,13 @@ func _update_attack() -> void:
 		return
 	_attack_landed = true
 	_interrupts_left = max_interrupts
-	_strike(attacks[_attack])
+	# Right-hand sweep, descending claw, or two-handed downward slam.
+	var swing := Vector3(0, -1.0, -0.65)
+	if _attack_clip == &"attack_1":
+		swing = Vector3(-1.0, -0.25, -0.45)
+	elif _attack_clip == &"attack_2":
+		swing = Vector3(-0.7, -1.0, -0.35)
+	_strike(attacks[_attack], swing)
 
 
 ## A hit during an attack. In the wind-up it interrupts it while it has

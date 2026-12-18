@@ -34,6 +34,7 @@ Earlier settings caused health bars to jitter and the camera to jump with attack
 | Warrior Ground Slam | Orange cracks over a black scorch |
 | Ravager landing | Short, thick near-black fractures with tapered branches and no glow, dark plum chips sampled from the Ravager's armour and short dust puffs |
 | Undead wounds | Dark, nearly black-green ichor with little shine |
+| Warrior wounds | Short spray of dark red drops with a thick black rim. Fewer drops than a sword strike, no floor stains |
 | Undead death | Black ash, **not** grey, green or glowing |
 | Spawning | Burning orange rune circle |
 | Players | Soft colours in a half-transparent ring at the feet (`PlayerColors`), bodies unchanged |

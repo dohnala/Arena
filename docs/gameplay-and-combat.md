@@ -42,6 +42,13 @@ over the current action. PlayerModel's `hit_reaction_speed` defaults to 1.35×
 or moving. Attacks, rolls and charges use `hit_reaction_action_strength` (70%).
 Movement, damage windows and input timing stay unchanged.
 
+Enemy hits, including lethal ones, throw 20 dark red, black-edged drops from
+the Warrior's chest. Adjust **Health → Blood Drop Count** on Player. Zero
+disables the spray. The shared `IchorSpray` uses a short 0.53 s burst without
+floor stains. Swipe and claw directions approximate hand travel around each
+clip's hit frame. The Husk's two-handed slam drives blood down and forward.
+The Ravager's jump sprays away from the landing point for each victim.
+
 At zero HP the server picks one of two deaths. The Warrior stops acting, loses
 collision and holds the last frame. Both enemy types skip dead players when
 choosing targets and applying hits. Surviving players can still draw aggro.
@@ -168,12 +175,15 @@ Stage 3 defaults are provisional. Tune the inherited inspector properties and th
 - The 1.05 m radius, 3.7 m high capsule blocks players. Health is 60. No stagger yet.
 - Plan two or three swipes with a 50% chance each. Pick either starting hand and alternate.
   A retreat can still end the sequence after one swipe.
-  Each deals 3–5 once at frame 40 in a 120 degree sector reaching 2.6 m to the player's edge.
+  Stop at 3.4 m centre to centre (`Combos → Stopping Distance`) and wait 0.25 s
+  before the first swipe. The Ravager holds position if the player comes closer.
+  Each swipe deals 3–5 once at frame 40 in a 120 degree sector reaching 3.2 m
+  to the player's edge (3.7 m centre to centre). Stopping distance is capped just inside reach.
   All swings and recoveries use `swipe_speed` (1.45x). Check distance at frame 62
   and overlap the end of the returning step with the opposite clip's first nine
   frames. Hits are 1.45 s apart and the third lands about 3.85 s after the opener starts.
   A planned jump after the last swipe uses `chain_delay` (0.35 clip seconds).
-  Beyond `attack_radius * chain_range_multiplier` (5.2 m centre to centre),
+  Beyond `chain_distance` (5.2 m centre to centre),
   cancel the remaining swipes and try a jump regardless of the finisher roll. If blocked,
   out of range or on cooldown, finish recovery and resume pursuit. Completed multi-swipe
   combos have a 75% chance of chaining a ready jump in melee. Pause 1 s between sequences.
@@ -183,7 +193,8 @@ Stage 3 defaults are provisional. Tune the inherited inspector properties and th
 - Jump from 6 m away, or closer for a retreating target. The server locks aim at takeoff.
   It predicts 90% of movement directly away (`retreat_weight`) and 50% of sideways or
   approaching movement (`prediction_weight`) to limit overshoot on turns. Set both to 1
-  for full prediction. Travel is capped at 14 m, leaving 0.25 m between capsule edges if possible.
+  for full prediction. Travel is capped at 14 m, leaving 1.45 m between capsule edges
+  when possible (3 m centre to centre against a stationary target).
   From takeoff (0.4 clip seconds) until impact, players can walk, roll or charge underneath.
   Walls and other enemies still stop the capsule. At impact, blocking resumes immediately
   except for players already inside the capsule. Each can move clear before blocking resumes

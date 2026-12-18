@@ -4,6 +4,7 @@ extends EnemyBody
 ## two or three swipes with equal odds. Overlap the returning step with the next swipe's
 ## opening stance. Every swing and recovery uses swipe_speed.
 ## A retreat can replace a follow-up swipe with a jump after the aggro delay.
+## Approach distance and combo cutoff are centre distances independent of swipe reach.
 ## A jump leads a retreat more than a sidestep and locks at takeoff.
 ## Warn players of the locked impact area until the slam hits or is cancelled.
 ## Only a confirmed landing scatters loose stone and fractures the floor.
@@ -11,6 +12,7 @@ extends EnemyBody
 ## Clients use the synchronized jump phase for local movement collision.
 ## A heartbeat adds light over a steady ember glow on a separate pass for dissolves.
 ## Hits shed sparks and stone. Ground Slam cuts downwards, primary hits across.
+## Swipe spray follows the active hand across the body. Jump spray is radial.
 ## Start the ash dissolve halfway through Die while the body settles.
 
 enum State { IDLE, RUN, TURN, SWIPE, JUMP, DEAD }
@@ -31,8 +33,10 @@ const STANCE_BLEND := 9.0 / 30.0
 @export var swipe: EnemyAttack
 ## One slam clip. Its cooldown is independent of the combo pause.
 @export var jump: EnemyAttack
-## Maximum centre distance for another swipe, as a multiple of attack_radius.
-@export_range(1.0, 4.0, 0.1) var chain_range_multiplier := 2.0
+## Stop running this far from the player's centre, capped at swipe reach.
+@export_range(0.5, 6.0, 0.05, "suffix:m") var stopping_distance := 3.4
+## Maximum centre distance for starting another swipe in the same combo.
+@export_range(0.5, 12.0, 0.05, "suffix:m") var chain_distance := 5.2
 ## Chance of a ready jump following a multi-swipe combo.
 @export_range(0, 1, 0.05) var finisher_chance := 0.5
 ## Playback multiplier for every swipe, including its recovery.
@@ -51,7 +55,7 @@ const STANCE_BLEND := 9.0 / 30.0
 ## Impact radius from the actual landing point to the player's edge.
 @export_range(1, 8, 0.1, "suffix:m") var jump_radius := 3.0
 ## Extra gap between body edges at the predicted landing.
-@export_range(0, 1, 0.05, "suffix:m") var landing_gap := 0.25
+@export_range(0, 3, 0.05, "suffix:m") var landing_gap := 1.45
 ## Multiplier from the highest hip position until the slam hits.
 @export_range(1, 4, 0.1) var descent_speed := 2.0
 ## Max target speed used to lead a leap. Don't chase a dash across the room.
@@ -267,7 +271,9 @@ func _pursue(delta: float) -> void:
 		return
 	var offset := _flat_to(target)
 	var distance := offset.length()
-	var close := distance <= attack_radius * 0.9 + PLAYER_RADIUS
+	# Keep a small margin inside hit range even if the Inspector setting is larger.
+	var stop_at := minf(stopping_distance, attack_radius + PLAYER_RADIUS - 0.01)
+	var close := distance <= stop_at + 0.001
 	var direction := offset.normalized() if close else _way_to(target, delta)
 	var angle := (-global_basis.z).signed_angle_to(direction, Vector3.UP)
 	if absf(angle) > deg_to_rad(70):
@@ -291,7 +297,8 @@ func _pursue(delta: float) -> void:
 	_in_reach_time = 0.0
 	# Don't strafe across a planted foot while rounding a corner.
 	_face(direction, delta)
-	_go(-global_basis.z, run_speed, delta)
+	# Shorten the final stride instead of overshooting the stop by a physics tick.
+	_go(-global_basis.z, minf(run_speed, (distance - stop_at) / delta), delta)
 	var moved := get_position_delta()
 	var speed := Vector2(moved.x, moved.z).length() / delta
 	if speed < 0.05:
@@ -343,11 +350,13 @@ func _update_swipe(delta: float) -> void:
 		_face(_flat_to(target).normalized(), delta)
 	if not _landed and (time >= hit or is_equal_approx(time, hit)):
 		_landed = true
-		_strike(swipe)
+		# Left swings towards local +X. Read the active clip, not the queued hand.
+		var across := 1.0 if _animation.assigned_animation == _clip(&"attack_swipe_left") else -1.0
+		_strike(swipe, Vector3(across, -0.55, -0.32))
 	if time < (SWIPE_BLEND_START if _remaining > 0 else hit + chain_delay):
 		return
 	if _remaining > 0:
-		if target and _flat_to(target).length() <= attack_radius * chain_range_multiplier:
+		if target and _flat_to(target).length() <= chain_distance:
 			_next_swipe()
 			return
 		# Commit once. If the leap is blocked, finish this swipe's recovery
@@ -440,7 +449,7 @@ func _update_jump(delta: float) -> void:
 		_set_airborne(false)
 		_end_warning(true)
 		_animation.speed_scale = 1.0
-		_strike(jump, jump_radius, 360.0)
+		_strike(jump, Vector3.ZERO, jump_radius, 360.0)
 	else:
 		_update_warning(duration - elapsed, duration)
 

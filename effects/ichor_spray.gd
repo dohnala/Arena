@@ -8,7 +8,8 @@ extends GPUParticles3D
 ## flew, and fade after a while. Heavy hits spray harder, further and leave
 ## more stains. Left in the world where they were made (they don't follow
 ## the node; the stains outlive it). Purely visual; off on the headless
-## server.
+## server. Warrior blood keeps the incoming swing's vertical component and
+## uses outlined red drops without the undead's persistent floor stains.
 
 const DROP_SHADER := preload("res://assets/shaders/ichor_drop.gdshader")
 const SPLATS: Array[Texture2D] = [
@@ -27,6 +28,8 @@ const STAIN_LIFT := 0.015
 static var _stain_mesh: PlaneMesh
 static var _stain_materials: Array[ShaderMaterial] = []
 static var _stains_made := 0
+
+var _blood := false
 
 ## Drops in a heavy hit's spray; a light hit throws light_share of them.
 @export var drop_count := 70
@@ -48,6 +51,20 @@ static var _stains_made := 0
 ## How long (s) a stain stays fully dark, then takes to fade away.
 @export var stain_time := 6.0
 @export var stain_fade := 3.0
+
+
+static func burst_blood(host: Node, point: Vector3, blow: Vector3, count: int) -> void:
+	var spray := IchorSpray.new()
+	spray._blood = true
+	spray.drop_count = count
+	spray.light_share = 1.0
+	spray.drop_size = Vector2(0.078, 0.17)
+	spray.drop_lifetime = 0.53
+	spray.speed = Vector2(3.0, 5.2)
+	spray.spread = 27.0
+	host.add_child(spray)
+	spray.finished.connect(spray.queue_free)
+	spray.burst(point, blow, false)
 
 
 func _ready() -> void:
@@ -81,11 +98,15 @@ func _ready() -> void:
 	process_material = process
 	var material := ShaderMaterial.new()
 	material.shader = DROP_SHADER
+	if _blood:
+		material.set_shader_parameter(&"deep_color", Color("#770b16"))
+		material.set_shader_parameter(&"sheen_color", Color("#b91d21"))
+		material.set_shader_parameter(&"border", 0.43)
 	var quad := QuadMesh.new()
 	quad.size = drop_size
 	quad.material = material
 	draw_pass_1 = quad
-	if _stain_mesh == null:
+	if not _blood and _stain_mesh == null:
 		_stain_mesh = PlaneMesh.new()
 		_stain_mesh.size = Vector2.ONE
 		for texture in SPLATS:
@@ -101,7 +122,8 @@ func burst(point: Vector3, direction: Vector3, heavy: bool) -> void:
 	var process := process_material as ParticleProcessMaterial
 	if process == null:
 		return
-	direction.y = 0.0
+	if not _blood:
+		direction.y = 0.0
 	if direction.length_squared() < 0.0001:
 		direction = Vector3.FORWARD
 	direction = direction.normalized()
@@ -112,7 +134,8 @@ func burst(point: Vector3, direction: Vector3, heavy: bool) -> void:
 	process.initial_velocity_max = speed.y * boost
 	amount_ratio = 1.0 if heavy else light_share
 	restart()
-	_stain(point, direction, stains.y if heavy else stains.x, boost)
+	if not _blood:
+		_stain(point, direction, stains.y if heavy else stains.x, boost)
 
 
 ## Leaves `count` stains on the floor ahead of the wound's foot along
