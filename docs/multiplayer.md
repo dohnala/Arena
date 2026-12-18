@@ -68,6 +68,9 @@ A snapshot is `[server tick, last input used] + Player.get_sim_state()`.
   point, radius, remaining and total flight seconds at takeoff, on obstruction
   corrections and to new viewers mid-flight. Clients start immediately to avoid
   interpolation delay. Zero remaining time clears the warning. Death also clears it.
+- Protocol 25 adds a landing flag to `_rpc_warning`. Only a confirmed impact
+  carries the actual contact point and triggers debris. Clients wait for the
+  interpolated jump to reach the ground. Cancelling on death leaves no mark.
 - Send updates only to peers that have the arena loaded: those with a `Player` in the tree (`_audience()`).
 - **Placed enemies** are part of the level scene on every machine. Each client plays and removes a dead one itself.
 - **Spawned enemies** come from the spawner and the server removes them. Late joiners get them in their current place.

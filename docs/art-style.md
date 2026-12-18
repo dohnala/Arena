@@ -31,7 +31,8 @@ Earlier settings caused health bars to jitter and the camera to jump with attack
 | Meaning | Look |
 |---|---|
 | Player attacks, fire | Yellow core, orange, red, then dark smoke |
-| Ground impact | Orange cracks over a black scorch |
+| Warrior Ground Slam | Orange cracks over a black scorch |
+| Ravager landing | Short, thick near-black fractures with tapered branches and no glow, dark plum chips sampled from the Ravager's armour and short dust puffs |
 | Undead wounds | Dark, nearly black-green ichor with little shine |
 | Undead death | Black ash, **not** grey, green or glowing |
 | Spawning | Burning orange rune circle |

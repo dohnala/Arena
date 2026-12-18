@@ -194,6 +194,10 @@ Stage 3 defaults are provisional. Tune the inherited inspector properties and th
   `jump_radius` so the player's whole capsule must clear it. The inner ring expands
   over the flight time, accounting for the faster descent. The warning stays put
   unless an obstruction changes the landing, and clears on impact or death.
+- On touchdown, `RavagerLanding` bursts dust and cold stone chips around the
+  server's impact point. Dark branching fractures fade after 1.35 s and vanish
+  by 2.2 s. The Landing group sets fracture radius (2.15 m) and rock count (16)
+  independently of damage. The Warrior's glowing cracks stay separate.
 - At zero health, disable collision and targeting immediately and play Die. Halfway
   through the clip (2.3 s of 4.6 s), the fissures go dark and the shared black ash
   dissolve starts. The body keeps settling as it crumbles over 1.4 s.

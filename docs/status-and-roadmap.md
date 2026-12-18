@@ -1,6 +1,6 @@
 # Vision, status and roadmap
 
-Development snapshot on 2026-12-17, game version 0.2.0, network protocol 24.
+Development snapshot on 2026-12-18, game version 0.2.0, network protocol 25.
 Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
 ## The game
@@ -52,10 +52,11 @@ with the same playback speed throughout and three hits in about 3.85 s.
 All jumps wait 2 s after target acquisition by default.
 Jump aim leads retreats by 90% and sideways or approaching movement by 50%.
 A red landing warning shows the damage radius and an expanding ring counts down to impact.
+The landing scatters dust and loose stone over short dark fractures.
 Retreating beyond twice swipe reach cancels remaining swings
 and triggers a jump attempt. The temple has one [server-controlled Ravager](gameplay-and-combat.md#ravager),
 with the five husks removed and waves disabled for testing. Run main.tscn offline or use a matching
-protocol 24 client and server. Stages 1–3 were approved. Spawn and final tuning are pending.
+protocol 25 client and server. Stages 1–3 were approved. Spawn VFX are on hold.
 
 | Feature | What exists | What is missing |
 |---|---|---|
@@ -97,7 +98,7 @@ attributes/buffs/debuffs, automated tests, continuous integration.
 ## Next steps
 
 **Ravager is the current feature.** Wait for owner approval after each effect in Stage 4.
-Review the post-death dissolve before starting the spawn effect. Combat tuning follows Stage 4.
+The landing effects are approved. Ravager spawn VFX are deferred until the spawning system is decided.
 
 Suggested candidates, none agreed:
 

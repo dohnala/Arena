@@ -6,6 +6,7 @@ extends EnemyBody
 ## A retreat can replace a follow-up swipe with a jump after the aggro delay.
 ## A jump leads a retreat more than a sidestep and locks at takeoff.
 ## Warn players of the locked impact area until the slam hits or is cancelled.
+## Only a confirmed landing scatters loose stone and fractures the floor.
 ## The ground capsule passes over players in flight, but still stops at walls.
 ## Clients use the synchronized jump phase for local movement collision.
 ## A heartbeat adds light over a steady ember glow on a separate pass for dissolves.
@@ -76,6 +77,10 @@ const STANCE_BLEND := 9.0 / 30.0
 ## Counts for a heavy strike. Light hits shed about half as much.
 @export_range(0, 80) var spark_count := 32
 @export_range(0, 20) var chip_count := 10
+@export_group("Landing")
+## Visual fracture radius in metres, independent of the damage radius.
+@export_range(0.5, 3.0, 0.1, "suffix:m") var fracture_radius := 2.15
+@export_range(0, 40) var landing_rocks := 16
 
 var state := State.IDLE
 var _combo_left := 0.0
@@ -88,6 +93,8 @@ var _turn_start := 0.0
 var _takeoff_position := Vector3.ZERO
 var _flight := Vector3.ZERO
 var _warning: LandingWarning
+var _landing: RavagerLanding
+var _pending_landing := Vector3.INF
 var _warning_point := Vector3.ZERO
 var _warned_peers := PackedInt32Array()
 var _launched := false
@@ -104,6 +111,8 @@ func _ready() -> void:
 		_setup_fissures()
 		_warning = LandingWarning.new()
 		add_child(_warning)
+		_landing = RavagerLanding.new()
+		add_child(_landing)
 	_run_clip_speed = _clip_speed(&"run")
 	_animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
 	_animation.animation_finished.connect(_finished)
@@ -172,6 +181,10 @@ func _follow_clip(clip: StringName, phase: float) -> void:
 		var hit: float = _animation.get_animation(_clip(clip)).get_meta(&"hit_time")
 		flying = phase < hit
 	_set_airborne(flying)
+	# The reliable impact can arrive before the interpolated jump touches down.
+	if not flying and _pending_landing.is_finite():
+		_landing.burst(_pending_landing, fracture_radius, landing_rocks)
+		_pending_landing = Vector3.INF
 
 
 func _set_airborne(flying: bool) -> void:
@@ -425,7 +438,7 @@ func _update_jump(delta: float) -> void:
 	if time >= hit:
 		_landed = true
 		_set_airborne(false)
-		_end_warning()
+		_end_warning(true)
 		_animation.speed_scale = 1.0
 		_strike(jump, jump_radius, 360.0)
 	else:
@@ -456,23 +469,27 @@ func _update_warning(remaining: float, duration: float) -> void:
 		# A player joining in flight gets the remaining time on their first tick.
 		for peer in _audience():
 			if peer not in _warned_peers:
-				_rpc_warning.rpc_id(peer, _warning_point, jump_radius, remaining, duration)
+				_rpc_warning.rpc_id(peer, _warning_point, jump_radius, remaining, duration, false)
 				_warned_peers.append(peer)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_warning(at: Vector3, reach: float, remaining: float, duration: float) -> void:
+func _rpc_warning(at: Vector3, reach: float, remaining: float, duration: float, landed: bool) -> void:
 	if _warning and not is_dead:
 		_warning.update_warning(at, reach, remaining, duration)
+		if landed:
+			_pending_landing = at
 
 
-func _end_warning() -> void:
+func _end_warning(landed := false) -> void:
 	if _warning:
 		_warning.cancel()
+		if landed:
+			_landing.burst(global_position, fracture_radius, landing_rocks)
 	if multiplayer.is_server() and Network.is_online():
 		for peer in _audience():
 			if peer in _warned_peers:
-				_rpc_warning.rpc_id(peer, _warning_point, jump_radius, 0.0, 0.0)
+				_rpc_warning.rpc_id(peer, global_position, jump_radius, 0.0, 0.0, landed)
 	_warned_peers.clear()
 
 

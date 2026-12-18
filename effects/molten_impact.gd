@@ -3,6 +3,7 @@ extends MultiMeshInstance3D
 ## One world-space hit. Reuse the Warrior's sparks at a smaller scale and
 ## fling angular chips along the sword sweep. They tumble, bounce once on
 ## the temple floor and shrink away. No physics bodies or gameplay RNG.
+## Landings scatter cold chips in the dark plum tones of the Ravager's armour.
 
 const LIFETIME := 1.05
 const GRAVITY := 19.0
@@ -21,10 +22,7 @@ func launch(point: Vector3, direction: Vector3, floor_y: float, heavy: bool, spa
 	if DisplayServer.get_name() == "headless":
 		queue_free()
 		return
-	top_level = true
-	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	global_transform = Transform3D(Basis.IDENTITY, point)
-	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_place(point)
 	_floor_y = floor_y - point.y + 0.045
 	var share := 1.0 if heavy else 0.55
 	if sparks > 0:
@@ -33,22 +31,49 @@ func launch(point: Vector3, direction: Vector3, floor_y: float, heavy: bool, spa
 		set_process(false)
 		get_tree().create_timer(LIFETIME).timeout.connect(queue_free)
 		return
+	_scatter(direction, ceili(chips * share), heavy, false)
+
+
+func _place(point: Vector3) -> void:
+	top_level = true
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	global_transform = Transform3D(Basis.IDENTITY, point)
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func scatter_floor(point: Vector3, count: int) -> void:
+	_place(point)
+	_floor_y = 0.06
+	var rock := ShaderMaterial.new()
+	rock.shader = preload("res://assets/shaders/molten_chip.gdshader")
+	rock.set_shader_parameter(&"cold", true)
+	material_override = rock
+	_scatter(Vector3.FORWARD, count, false, true)
+
+
+func _scatter(direction: Vector3, count: int, heavy: bool, radial: bool) -> void:
 	if _stone == null:
 		_stone = _make_stone()
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.mesh = _stone
-	multimesh.instance_count = ceili(chips * share)
+	multimesh.instance_count = count
+	var angle := PI if radial else 1.6
 	for i in multimesh.instance_count:
 		# Distribute chips across the fan even on hits with very few chips.
 		var fraction := (i + _rng.randf()) / multimesh.instance_count
-		var ray := direction.normalized().rotated(Vector3.UP, lerpf(-1.6, 1.6, fraction))
+		var ray := direction.normalized().rotated(Vector3.UP, lerpf(-angle, angle, fraction))
 		var speed := _rng.randf_range(3.0, 5.8) * (1.25 if heavy else 1.0)
+		if radial:
+			speed *= 0.72
 		_velocities.append(ray * speed + Vector3.UP * _rng.randf_range(2.4, 6.2))
 		_spin.append(Vector3(_rng.randf_range(-1, 1), 0.6, _rng.randf_range(-1, 1)).normalized())
 		var size := _rng.randf_range(0.075, 0.135)
+		if radial:
+			size *= 1.35
 		var basis := Basis(_spin[i], _rng.randf_range(0, TAU)).scaled(Vector3.ONE * size)
-		_poses.append(Transform3D(basis, ray * 0.06))
+		var origin := ray * _rng.randf_range(0.55, 1.1) + Vector3.UP * 0.08 if radial else ray * 0.06
+		_poses.append(Transform3D(basis, origin))
 		multimesh.set_instance_transform(i, _poses[i])
 
 
