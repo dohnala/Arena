@@ -9,6 +9,10 @@ Labels are explained in [README.md](README.md#how-facts-are-labelled).
 and combat audio for the Warrior, Temple Husk and Ravager are implemented.
 The temple still uses the single-Ravager audio test layout. Phase 5 is undecided.
 
+**Temporary offline pause.** P pauses `main.tscn` run offline and shows "Paused";
+P resumes (`OfflinePause`). Online, P does nothing. A pause menu for keyboard and
+controller is **stated** for later and will replace it.
+
 Ravager and Temple Husk face the target before committing each swing and hold that facing through
 recovery. The Husk's two-handed overhand uses an expanding arc. The fixed crimson cone counts down to the server hit, including for late joins.
 

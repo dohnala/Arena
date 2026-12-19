@@ -7,7 +7,7 @@ Run commands in the project folder.
 
 | Goal | How |
 |---|---|
-| Play offline | Run `main.tscn` in the editor (F6) |
+| Play offline | Run `main.tscn` in the editor (F6). P pauses and resumes (offline only, temporary) |
 | Local server | `GODOT --headless --path . -- --server` |
 | Client to a local server | Run the project (F5), or `GODOT --path .` |
 | Second client with lag | `GODOT --path . -- --fake-lag=100` |

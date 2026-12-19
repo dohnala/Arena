@@ -2,7 +2,8 @@ extends Node
 ## Root of the game scene: camera target, stats overlay, the player health
 ## and ability HUDs and display settings.
 ## Only the local player drives camera impulses, including the rendered slam landing.
-## Esc (quit_game) is handled globally by the App autoload.
+## Esc (quit_game) is handled globally by the App autoload. Offline, P pauses
+## (OfflinePause, a temporary stand-in for a pause menu).
 ##
 ## The arena stays hidden behind a LoadingCover until this machine's player
 ## has spawned (it arrives from the server a moment after the scene loads);
@@ -36,6 +37,8 @@ func _ready() -> void:
 	add_child(_ability_hud)
 	_cover = LoadingCoverScript.new()
 	add_child(_cover)
+	if not Network.is_online():
+		add_child(OfflinePause.new())
 	# Offline (main.tscn run alone) the player spawns before this runs.
 	for player in $Players.get_children():
 		if player is Player and player.is_local():
