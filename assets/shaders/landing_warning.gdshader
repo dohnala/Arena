@@ -1,5 +1,5 @@
 shader_type spatial;
-// A broad, low-glow rim straddles the damage radius. The inside stays translucent.
+// A thin crimson rim marks the hit boundary. A lighter countdown stays visible over the translucent fill.
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
 // Jump rings and overhand arcs expand radially. Swipe lines rotate across the sector in hand order.
@@ -32,14 +32,14 @@ void fragment() {
 	}
 	float inside = 1.0 - smoothstep(-aa, aa, boundary);
 	float edge = abs(boundary);
-	float rim = 1.0 - smoothstep(0.012, 0.022 + 2.0 * aa, edge);
+	float rim = 1.0 - smoothstep(0.006, 0.012 + 1.2 * aa, edge);
 	float halo = exp(-edge * 60.0);
 	float wave = abs(countdown);
 	float ring = (1.0 - smoothstep(0.001, 0.004 + aa, wave)) * smoothstep(0.0, 0.08, progress);
 	float fill = 1.0 - smoothstep(-aa, aa, countdown);
-	vec3 tint = vec3(0.24, 0.009, 0.006);
-	vec3 colour = mix(tint, vec3(0.75, 0.014, 0.002), halo);
-	colour = mix(colour, vec3(0.88, 0.18, 0.016), ring * inside);
-	ALBEDO = mix(colour, vec3(1.05, 0.075, 0.008), rim);
-	ALPHA = clamp(inside * (0.14 + 0.09 * fill) + 0.25 * halo + rim + 0.42 * ring * inside, 0.0, 1.0);
+	vec3 tint = vec3(0.24, 0.008, 0.018);
+	vec3 colour = mix(tint, vec3(0.75, 0.012, 0.032), halo);
+	colour = mix(colour, vec3(0.98, 0.13, 0.15), ring * inside);
+	ALBEDO = mix(colour, vec3(1.05, 0.04, 0.055), rim);
+	ALPHA = 0.65 * clamp(inside * (0.14 + 0.09 * fill) + 0.25 * halo + rim + 0.42 * ring * inside, 0.0, 1.0);
 }

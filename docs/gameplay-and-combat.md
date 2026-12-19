@@ -364,7 +364,7 @@ Stage 3 defaults are provisional. Tune the inherited inspector properties and th
   before the first swipe. The Ravager holds position if the player comes closer.
   Each swipe deals 3–5 once at frame 40 in a 120 degree sector reaching 3.2 m
   to the player's edge (3.7 m centre to centre). Stopping distance is capped just inside reach.
-  Each swipe draws the jump warning's red rim and fill over the forward sector
+  Each swipe draws the jump warning's crimson rim and fill over the forward sector
   defined by attack_radius and attack_arc. Face the target before committing each
   swing. Hold facing through recovery so a sidestep can clear the fixed cone. A line
   sweeps from the active hand to the opposite edge over the clip's windup,
@@ -403,7 +403,7 @@ Stage 3 defaults are provisional. Tune the inherited inspector properties and th
   for them. This exception affects movement only. The slam still hits players in range.
   After the apex the descent runs at 2x. The impact deals 6–9 to every player within 3 m
   of the landing (to player edge). The 4 s jump cooldown starts after recovery.
-- At takeoff, a translucent red disk marks the landing. A thick, low-glow outer ring shows
+- At takeoff, a translucent crimson disk marks the landing. A slim, low-glow outer ring shows
   `jump_radius` so the player's whole capsule must clear it. The inner ring expands
   over the flight time, accounting for the faster descent. The warning stays put
   unless an obstruction changes the landing, and clears on impact or death.

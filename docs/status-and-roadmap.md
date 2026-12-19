@@ -5,8 +5,12 @@ Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
 ## The game
 
+**Phase 4 complete.** Camera impacts, enemy flashes, the player damage vignette
+and combat audio for the Warrior, Temple Husk and Ravager are implemented.
+The temple still uses the single-Ravager audio test layout. Phase 5 is undecided.
+
 Ravager and Temple Husk face the target before committing each swing and hold that facing through
-recovery. The Husk's two-handed overhand uses an expanding arc. The fixed red cone counts down to the server hit, including for late joins.
+recovery. The Husk's two-handed overhand uses an expanding arc. The fixed crimson cone counts down to the server hit, including for late joins.
 
 **Phase 2 approved with a 150 ms input buffer.** The combo and buffered
 transitions ran at fixed 30, 60 and 120 FPS with injected mouse/keyboard and joypad
@@ -24,25 +28,24 @@ swing and F1/F3 at 85% per finisher.
 **Phase 4C.5 approved in game.** Rolls play D1–D3 with a 40% chance of R1 or R2.
 **Phase 4C.6 approved in game.** Charge plays D1–D3 and C1/C2 on every launch,
 plus S2 when blocked.
-**Phase 4C.7 voice playtest.** Cataclysm approved in game. Every Ground Slam
-now uses one of G1–G3 without consecutive repeats. Wait for owner feedback.
+**Phase 4C.7 complete.** Cataclysm approved in game. Every Ground Slam
+uses one of G1–G3 without consecutive repeats.
 **Phase 4D.1 Temple Husk voice approved takes in game.** Scream A3/B3, idle groan 2 and
 death cry 3.
 **Phase 4D.2 Husk attack layers in game.** Effort L2/H1, arm swing L1/H4 and Warrior
 hit L1/H1, protocol 36.
 **Phase 4D.3 Husk footsteps in game.** Wet soft step 2 at measured walk and run
-landings. Await loudness feedback.
+landings.
 Husk sound variation: pitch ±2.5% (`pitch_variation` 1.025, also the Warrior hit),
 volume ±1 dB on every Husk sound; sword impacts on the Husk keep their pitch (`impact_pitch_variation`
 1). The earlier ±6% was too much.
 **Phase 4D.4 Husk pain grunts in game** (light dry 2, wet 1, wet 2; heavy 2, 3).
-Known gap: a repeat light stagger doesn't replay the recoil or grunt on clients.
 **Phase 4D.5 Husk dissolve whoosh in game** (dark whoosh 1 and 3).
 **Husk aggro and death falls.** It screams on sight and always runs (walk kept, unused).
 It falls with `die_forward` or `die_backward` by the killing blow's direction, then
-dissolves halfway through the fall with the whoosh. Ready for review.
+dissolves halfway through the fall with the whoosh.
 **Husk sword impacts per attack** (protocol 37): slash light 4, finisher jump 4, Ground
-Slam jump 1, Charge heavy 4, plus the killing-blow layer overkill 2. Awaiting playtest.
+Slam jump 1, Charge heavy 4, plus the killing-blow layer overkill 2.
 For audio testing the level has one Ravager at (2, 0, −6) and no Husks.
 The original (−2, 0, −10) clipped the raised head at the top of the opening view.
 **Phase 4C.8 approved.** Six worn stone steps without immediate repeats, about 15 dB below combat.
@@ -112,7 +115,7 @@ Swipes blend during the end of the returning step,
 with the same playback speed throughout and three hits in about 3.85 s.
 All jumps wait 2 s after target acquisition by default.
 Jump aim leads retreats by 90% and sideways or approaching movement by 50%.
-A red landing warning shows the damage radius and an expanding ring counts down to impact.
+A crimson landing warning shows the damage radius and an expanding ring counts down to impact.
 The landing scatters dust and loose stone over short dark fractures.
 Ravager stops at 3.4 m, hits up to 3.7 m and aims to land 3 m from the player.
 Retreating beyond 5.2 m cancels remaining swings
@@ -141,6 +144,7 @@ attributes/buffs/debuffs, automated tests, continuous integration.
 
 | Bug | Evidence | Where |
 |---|---|---|
+| Repeated light Husk stagger can miss its recoil and grunt on clients | Reported during Phase 4D.4 | `enemies/temple_husk/temple_husk.gd` |
 | `!is_inside_tree()` error when the server quits and the local player is removed | Seen in a test; harmless so far | `camera/camera_follow.gd`, `_process()` |
 
 ## Technical debt and risks
