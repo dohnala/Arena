@@ -1,6 +1,6 @@
 # Vision, status and roadmap
 
-Development snapshot on 2026-12-18, game version 0.2.0, network protocol 33.
+Development snapshot on 2026-12-18, game version 0.2.0, network protocol 34.
 Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
 ## The game
@@ -12,7 +12,9 @@ recovery. The Husk's two-handed overhand uses an expanding arc. The fixed red co
 transitions ran at fixed 30, 60 and 120 FPS with injected mouse/keyboard and joypad
 events. A 900-tick offline replay check found no divergent states or overlapping actions.
 See [multiplayer testing](multiplayer.md#testing) for a position correction near walls.
-Phase 3 (hold to attack) awaits owner approval.
+**Phase 3 approved with hold to attack.** Phase 3B validation passed with injected
+mouse/keyboard and gamepad events at fixed 30, 60 and 120 FPS. Replaying 1,800 ticks
+produced no divergent states or overlapping actions. See [multiplayer tests](multiplayer.md#testing).
 
 **Phase 2A approved.** Ground Slam cancels primary attacks immediately, has a 5 s cooldown
 from takeoff and returns control on landing. Ready rolls take priority and remain fully
@@ -77,8 +79,8 @@ A red landing warning shows the damage radius and an expanding ring counts down 
 The landing scatters dust and loose stone over short dark fractures.
 Ravager stops at 3.4 m, hits up to 3.7 m and aims to land 3 m from the player.
 Retreating beyond 5.2 m cancels remaining swings
-and triggers a jump attempt. The temple has two [Ravagers](gameplay-and-combat.md#ravager) and
-three Temple Husks. Waves remain disabled. Run main.tscn offline or use a matching
+and triggers a jump attempt. The temple has one [Ravager](gameplay-and-combat.md#ravager) and
+one Temple Husk. Waves remain disabled. Run main.tscn offline or use a matching
 protocol 33 client and server. Stages 1–3 were approved. Spawn VFX are on hold.
 
 | Feature | What exists | What is missing |

@@ -307,15 +307,6 @@ transform = Transform3D(-0.5, 0, -0.8660254, 0, 1, 0, 0.8660254, 0, -0.5, -2, 0,
 [node name="TempleHusk" parent="Enemies/Single" instance=ExtResource("17_husk")]
 transform = Transform3D(0.6, 0, 0.8, 0, 1, 0, -0.8, 0, 0.6, 6, 0, 2)
 
-[node name="Ravager2" parent="Enemies/Single" instance=ExtResource("17_ravager")]
-transform = Transform3D(0.6, 0, -0.8, 0, 1, 0, 0.8, 0, 0.6, -8, 0, 6)
-
-[node name="TempleHusk2" parent="Enemies/Single" instance=ExtResource("17_husk")]
-transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -6, 0, 0)
-
-[node name="TempleHusk3" parent="Enemies/Single" instance=ExtResource("17_husk")]
-transform = Transform3D(-0.8, 0, 0.6, 0, 1, 0, -0.6, 0, -0.8, 4, 0, -6)
-
 [node name="Spawner" type="Node3D" parent="Enemies" unique_id=1535564090]
 script = ExtResource("19_spawner")
 enabled = false

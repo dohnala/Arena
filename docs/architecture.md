@@ -82,7 +82,7 @@ AncientTemple
 ├─ Bottom       the dark rock mass under the floor
 ├─ Navigation   NavigationRegion3D using navigation_mesh.tres
 └─ Enemies
-   ├─ Single    two Ravagers and three Temple Husks
+   ├─ Single    one Ravager and one Temple Husk
    └─ Spawner   disabled for review, four Marker3D spawn points retained
 ```
 

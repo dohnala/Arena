@@ -44,6 +44,11 @@ and a `SteamLobbyService` without changing game code. Neither exists yet.
 | `INTERPOLATED` | Other clients | Shows snapshots 6 ticks in the past, blended |
 
 A snapshot is `[server tick, last input used] + Player.get_sim_state()`.
+Protocol 34 adds primary held (bit 4) alongside primary pressed (bit 1). Replay the
+held value and aim from each input. Never carry a dropped hold into a newer release.
+Missing frames suppress automatic continuation until fresh input arrives.
+The snapshot layout is unchanged.
+
 Protocol 27 appends `steering_slash` at state index 25 (snapshot index 27). Restore it on
 replay even when velocity is zero. Remote players use the interpolator's discrete `extra`
 field to switch the leg animation on the same tick as the change of movement.
@@ -121,6 +126,19 @@ Spawned objects use a visibility filter so nothing is sent to a client whose are
 - Release exports use the address in `network_local.cfg`. That file is git-ignored: **never print, commit or document its contents.**
 
 ## Testing
+
+Phase 3B, protocol 34, used a local dedicated server and three staggered headless
+clients with 0, 100 and 180 ms of added round-trip lag. Players held primary through
+movement, Ground Slam, roll and buffered charge, then released during a second roll.
+Final attack counts (11, 10, 7), health and positions to 0.01 m agreed everywhere.
+Peak recorded correction was 0.20 m during charge. One charge stopped after 0.10 m
+on collision in its first tick and spent its cooldown, as observed in Phase 2C.
+A separate run held primary for 39, 41 and 2 physics ticks with pauses between.
+All peers recorded four attacks per player and no position corrections.
+
+Phase 3A used a local dedicated server and two headless clients. The second joined
+late with 100 ms simulated round-trip lag. Both held primary, rolled and released.
+Both clients ended with five swings per player and no active attacks.
 
 Offline play is the server role, so it hides prediction, sync and late-join problems. For anything networked, also run a
 server and two clients, with the second joining late and once with `--fake-lag=100`.

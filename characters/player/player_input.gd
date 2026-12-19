@@ -2,6 +2,7 @@ class_name PlayerInput
 extends Node
 ## Reads what the local player presses. Only used on the owner's machine (and
 ## offline); PlayerNetworking sends the result to the server.
+## Sample held primary separately so release never leaves an automatic swing queued.
 ## During a primary chain the stick can steer away from the previous target.
 ## A new enemy in the stick cone takes priority over that fallback.
 ## Simultaneous buttons share one aim. Include eligible early presses so
@@ -14,6 +15,9 @@ signal using_mouse_changed(using_mouse: bool)
 ## Player's origin is the capsule centre; the feet (and the floor) are this
 ## far below it.
 const FEET_OFFSET := 1.0
+
+## Continue the primary combo while the button stays down. Disable for taps only.
+@export var hold_to_attack_enabled := true
 
 ## Gamepad aim assist: attacks go for an enemy within this distance (m, to its
 ## surface; the charge reaches as far as it travels, Player.charge_distance)...
@@ -36,11 +40,12 @@ var _target: Node3D = null
 
 ## Input for the current physics tick:
 ## {dir: camera-relative ground direction (length 0 or 1), dash: bool,
-## attack: bool (primary), special: bool (special attack), charge: bool,
+## attack: bool (primary press), held: bool (primary down), special: bool (special attack), charge: bool,
 ## aim: where to attack or charge (see _read_aim()), zero when not attacking}.
-## Call once per physics tick (buttons use "just pressed").
+## Call once per physics tick (only held persists across ticks).
 func sample() -> Dictionary:
 	var attack := Input.is_action_just_pressed("attack_primary")
+	var held := hold_to_attack_enabled and Input.is_action_pressed("attack_primary")
 	var special := Input.is_action_just_pressed("attack_special")
 	var charge := Input.is_action_just_pressed("attack_charge")
 	var roll := Input.is_action_just_pressed("dash")
@@ -49,12 +54,13 @@ func sample() -> Dictionary:
 	var tick := 1.0 / Engine.physics_ticks_per_second
 	var request := player.requested_action(roll, attack, special, charge, tick)
 	var aim := Vector3.ZERO
-	if request != Player.Action.NONE and request != Player.Action.ROLL:
+	if request != Player.Action.ROLL and (held or request != Player.Action.NONE):
 		aim = _read_aim(direction, request == Player.Action.SLAM, request == Player.Action.CHARGE)
 	return {
 		"dir": direction,
 		"dash": roll,
 		"attack": attack,
+		"held": held,
 		"special": special,
 		"charge": charge,
 		"aim": aim,

@@ -73,6 +73,8 @@ choosing targets and applying hits. Surviving players can still draw aggro.
 - Combo: `attack_slash_1` → `attack_slash_2` → finisher, then from the start. Finishers are `attack_spin_low` and `attack_spin_high`, equally likely.
 - The finisher is picked by hashing the player id and attack number, not by a random generator, so every machine agrees.
 - Every clip is stretched to `attack_duration` (1 s).
+- Hold primary to repeat the combo at the same cadence as timed taps. Each automatic swing uses current aim and locks it for that swing. Release finishes the current swing and preserves deliberate queued taps.
+- Holding resumes from the opener after a roll, charge or Ground Slam landing. Buffered actions take priority. Disable `PlayerInput.hold_to_attack_enabled` locally for taps only.
 - A press in the last `combo_input_window` (0.2 s) before the hit is done, or later, queues the next attack. Earlier presses are ignored.
 - `attack_speed` (1.5 per second) sets when a queued attack starts. It never cuts off a hit, which caps it near 3 per second.
 - All three combo steps can be steered at 60% of run speed (6 m/s, `slash_speed_ratio`). Movement can begin mid-swing.
@@ -195,7 +197,7 @@ for tests, not placed in any level now.
 
 ### Ravager
 
-Run `main.tscn` offline to fight two Ravagers and three Temple Husks. The animation preview hotkeys are retired.
+Run `main.tscn` offline to fight one Ravager and one Temple Husk. The animation preview hotkeys are retired.
 Stage 3 defaults are provisional. Tune the inherited inspector properties and the Swipe and Jump
 `EnemyAttack` resources on `enemies/ravager/ravager.tscn`.
 

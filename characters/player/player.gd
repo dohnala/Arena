@@ -9,6 +9,7 @@ extends CharacterBody3D
 ## One short-lived request can cross a committed action or cooldown. The
 ## primary combo keeps its own timing. Both survive prediction corrections.
 ##
+## Held primary uses live aim at each transition, after explicit requests.
 ## The node is named after the owner's peer id. It doesn't decide by itself
 ## when to move: its Networking child (PlayerNetworking) calls simulate() once
 ## per physics tick with the input to use. That way the server, the owner's
@@ -112,7 +113,7 @@ var death_pose: Array = []:
 ## moment the current hit is done; earlier presses are ignored, so clicks made
 ## while an attack is still swinging don't carry over.
 @export var combo_input_window: float = 0.2
-## Primary attacks per second when chaining them (pressing on): a queued
+## Primary attacks per second when chaining by tapping or holding: a queued
 ## attack starts 1 / attack_speed s after the current one started, cutting its
 ## animation short if that comes first. Never before the current hit is done
 ## (so it always lands), which caps the speed at roughly 3 per second with the
@@ -388,7 +389,7 @@ func _apply_color() -> void:
 ## `special_pressed` / `charge_pressed`: the button was pressed this tick.
 ## `aim`: ground direction to attack (or charge) in (towards the mouse
 ## cursor), or zero to attack the way the player faces.
-func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, special_pressed: bool, charge_pressed: bool, aim: Vector3, delta: float) -> void:
+func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, special_pressed: bool, charge_pressed: bool, aim: Vector3, delta: float, attack_held: bool = false) -> void:
 	if is_dead:
 		return
 	direction = _clean_direction(direction)
@@ -404,7 +405,7 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 		if _pending_left < 0.0 and not is_zero_approx(_pending_left):
 			_clear_pending()
 	var request := requested_action(dash_pressed, attack_pressed, special_pressed, charge_pressed)
-	_resolve_action(request, direction, aim)
+	_resolve_action(request, direction, aim, attack_held)
 
 	if is_charging:
 		process_charge(delta)
@@ -415,7 +416,7 @@ func simulate(direction: Vector3, dash_pressed: bool, attack_pressed: bool, spec
 		return
 
 	if is_attacking:
-		process_attack(direction, delta)
+		process_attack(direction, delta, attack_held and _pending_action == Action.NONE, aim)
 		return
 
 	if is_dashing:
@@ -460,7 +461,7 @@ func _clear_pending() -> void:
 	_pending_landing = Vector3.ZERO
 
 
-func _resolve_action(request: Action, direction: Vector3, aim: Vector3) -> void:
+func _resolve_action(request: Action, direction: Vector3, aim: Vector3, attack_held: bool) -> void:
 	# Repeated sword presses must not displace a requested dodge.
 	if request == Action.PRIMARY and _pending_action == Action.ROLL:
 		request = Action.NONE
@@ -522,7 +523,10 @@ func _resolve_action(request: Action, direction: Vector3, aim: Vector3) -> void:
 		Action.PRIMARY:
 			is_special_attacking = false
 			start_attack(_pending_direction, COMBO_OPENER, direction)
-		_:
+		Action.NONE:
+			if attack_held and not is_attacking:
+				is_special_attacking = false
+				start_attack(_clean_direction(aim), COMBO_OPENER, direction)
 			return
 	_clear_pending()
 
@@ -723,7 +727,7 @@ func start_attack(aim: Vector3, step: int, direction: Vector3) -> void:
 	is_attacking = true
 
 
-func process_attack(direction: Vector3, delta: float) -> void:
+func process_attack(direction: Vector3, delta: float, attack_held: bool, aim: Vector3) -> void:
 	var before := attack_elapsed
 	attack_elapsed = min(attack_elapsed + delta, get_attack_duration())
 	var rate := _attack_rate()
@@ -737,8 +741,9 @@ func process_attack(direction: Vector3, delta: float) -> void:
 		_follow_root_motion(_attack_paths[attack_index], from, to, attack_direction, delta, attack_reach)
 	_follow_root_rotation(_attack_yaws[attack_index], to, not steering_slash)
 	_apply_attack_hits(from, to)
-	if attack_queued and attack_elapsed >= _combo_time():
-		start_attack(queued_aim, _next_combo_step(), direction)
+	if (attack_queued or attack_held) and attack_elapsed >= _combo_time():
+		var next_aim := queued_aim if attack_queued else _clean_direction(aim)
+		start_attack(next_aim, _next_combo_step(), direction)
 	elif attack_elapsed >= get_attack_duration():
 		is_attacking = false
 		combo_step = 0
