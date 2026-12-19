@@ -5,6 +5,8 @@ extends CharacterBody3D
 ## Clients interpolate the body and follow its clip, including late joins.
 ## Confirmed wounds drive the flash and spatial contact sound. Each enemy
 ## supplies its own material response, independent of the Warrior's swing.
+## A wound carries the Player.Impact that landed (protocol 37), so an enemy
+## can sound each attack differently (the Husk does).
 ## Enemies can hold their pose or keep animating during the shared ash dissolve.
 ## Dead players remain network viewers but are excluded from aggro and strikes.
 ## Locked sector warnings count down independently of interpolated enemy poses.
@@ -272,7 +274,7 @@ func _strike(attack: EnemyAttack, local_swing := Vector3.ZERO, reach := -1.0, ar
 			blow = _flat_to(player)
 			if blow.is_zero_approx():
 				blow = -global_basis.z
-		player.take_damage(attack.roll_damage(), blow.normalized())
+		player.take_damage(attack.roll_damage(), blow.normalized(), attack.hit_sound)
 
 
 ## Keep a target to the leash. Only reacquire when it leaves or disconnects.
@@ -419,28 +421,29 @@ func _rpc_state(tick: int, at: Vector3, yaw: float, clip: int, speed_scale: floa
 
 ## Server: one visual event per hit. Send direction in the body's frame so
 ## the wound follows the interpolated facing. Sweep is zero for a blunt hit.
-func _wound(away: Vector3, level: float, heavy: bool, sweep := 0) -> void:
-	_present_wound(away, level, heavy, sweep)
+## `kind`: the Player.Impact that landed (-1: unknown), for the hit sound.
+func _wound(away: Vector3, level: float, heavy: bool, sweep := 0, kind := -1) -> void:
+	_present_wound(away, level, heavy, sweep, kind)
 	if Network.is_online():
 		var local_away := global_basis.inverse() * away
 		for peer in _audience():
-			_rpc_wound.rpc_id(peer, local_away, level, heavy, sweep)
+			_rpc_wound.rpc_id(peer, local_away, level, heavy, sweep, kind)
 
 
 # Unlike a movement snapshot, a later update can't replace a missed wound.
 @rpc("authority", "call_remote", "reliable")
-func _rpc_wound(local_away: Vector3, level: float, heavy: bool, sweep: int) -> void:
-	_present_wound(global_basis * local_away, level, heavy, sweep)
+func _rpc_wound(local_away: Vector3, level: float, heavy: bool, sweep: int, kind: int) -> void:
+	_present_wound(global_basis * local_away, level, heavy, sweep, kind)
 
 
-func _present_wound(away: Vector3, level: float, heavy: bool, sweep: int) -> void:
+func _present_wound(away: Vector3, level: float, heavy: bool, sweep: int, kind: int) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	if not is_dead and hit_flash_intensity > 0.0:
 		# Simultaneous hits share one pulse, capped at the heavier hit.
 		_flash_peak = maxf(_flash_peak, hit_flash_intensity * (1.3 if heavy else 1.0))
 		_flash_remaining = hit_flash_duration
-	_show_wound(away, level, heavy, sweep)
+	_show_wound(away, level, heavy, sweep, kind)
 
 
 ## One voice per wound so simultaneous attackers don't cut each other off.
@@ -461,7 +464,7 @@ func _set_hit_flash(_strength: float) -> void:
 	pass
 
 
-func _show_wound(_away: Vector3, _level: float, _heavy: bool, _sweep: int) -> void:
+func _show_wound(_away: Vector3, _level: float, _heavy: bool, _sweep: int, _kind := -1) -> void:
 	pass
 
 

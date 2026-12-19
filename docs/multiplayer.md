@@ -13,8 +13,8 @@ Implemented: client plus dedicated server, up to 3 players. There is no listen s
 | Damage rolls and hits | Server only | Changed health |
 | Enemy AI, movement, attacks | Server only | `_rpc_state`, 20 per second, unreliable |
 | Enemy health and death | Server | `_rpc_set_health`, reliable; on joining, `_rpc_placed_enemies` and `_rpc_restore_health` |
-| Wound effects and contact audio | Server | `EnemyBody._rpc_wound`, reliable. Each viewer selects the enemy's light or heavy sample locally. |
-| Warrior blood | Server | Protocol 26 adds reliable `Player._rpc_blood` with the world-space direction of each confirmed hit. Current arena viewers draw the spray locally. Late joiners skip past sprays. |
+| Wound effects and contact audio | Server | `EnemyBody._rpc_wound`, reliable. Protocol 37 adds the landing `Player.Impact`. Each viewer selects the enemy's sample locally (the Husk: one per attack, the Ravager: light or heavy). |
+| Warrior blood | Server | Protocol 26 adds reliable `Player._rpc_blood` with the world-space direction of each confirmed hit. Current arena viewers draw the spray locally. Protocol 36 adds the attack's hit sound path, played at the Warrior after SYNC_DELAY_TICKS on clients. Late joiners skip past sprays. |
 | Which enemies spawn, where | Server | `MultiplayerSpawner` inside `EnemySpawner` |
 | Lobby membership | Server (`LobbyServer`) | Reliable RPCs on `/root/Network/Lobby` |
 | Camera, HUD, effects, animation | Each machine itself | Not sent |
@@ -152,6 +152,23 @@ completed three movement sounds per Warrior. The server created no roll players.
 Phase 4C.4 used a headless server and two rendered clients with held primary
 input, one joining late. Both clients played exertions for both Warriors.
 Selections are local and can differ between clients. The server created no voices.
+
+Protocol 37 adds the landing Player.Impact to `EnemyBody._rpc_wound`. A headless
+server and two rendered clients, the second late with 100 ms lag, played
+`husk_slash`, `husk_finisher`, `husk_special` and `husk_charge` for forced hits of
+each kind; the server played nothing. Real Warrior attacks were not exercised.
+
+Phase 4D.2, protocol 36, adds the attack's hit sound path to the reliable
+`Player._rpc_blood`. A headless server and two rendered clients, the second 15 s
+late with 100 ms lag, both played effort, swing and the light or heavy Warrior
+hit for both Warriors. Without a delay the hit arrived up to 230 ms before the
+swing peak on clients; waiting SYNC_DELAY_TICKS brought it to 13–61 ms early.
+
+Phase 4D.1 used a headless server and two rendered clients, the second joining
+22 s late with 100 ms simulated lag. A test hook forced a scream and death.
+Both clients played the natural and forced screams and the death cry for the
+same events. The server created no voice. Voice lines follow the synced clip;
+no network messages changed.
 
 Phase 4C.3 used a headless server and two rendered clients. One light Husk hit
 preceded the second join. Both clients then played light and heavy contacts on

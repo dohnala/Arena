@@ -5,12 +5,15 @@
 [ext_resource type="PackedScene" path="res://ui/enemy_health_bar/enemy_health_bar.tscn" id="3_bar"]
 [ext_resource type="Script" uid="uid://0lkoynlldbhb" path="res://enemies/enemy_attack.gd" id="4_attack"]
 [ext_resource type="AnimationLibrary" path="res://enemies/temple_husk/temple_husk_animations.res" id="5_anims"]
+[ext_resource type="AudioStream" path="res://assets/audio/temple_husk/warrior_hit_light_1.wav" id="6_hit_light"]
+[ext_resource type="AudioStream" path="res://assets/audio/temple_husk/warrior_hit_heavy_1.wav" id="7_hit_heavy"]
 
 [sub_resource type="Resource" id="Resource_one_hand"]
 resource_name = "one_hand"
 script = ExtResource("4_attack")
 clips = Array[StringName]([&"attack_1", &"attack_2"])
 cooldown = 2.0
+hit_sound = ExtResource("6_hit_light")
 
 [sub_resource type="Resource" id="Resource_two_hand"]
 resource_name = "two_hand"
@@ -19,12 +22,12 @@ clips = Array[StringName]([&"attack_3"])
 damage_min = 5
 damage_max = 8
 cooldown = 4.0
+hit_sound = ExtResource("7_hit_heavy")
 
 [node name="TempleHusk" type="CharacterBody3D" unique_id=1884877148 groups=["enemies"]]
 script = ExtResource("1_husk")
 aggro_range = 15.0
 leash_range = 30.0
-scream_delay = Vector2(2, 4)
 max_interrupts = 1
 stagger_time = 0.5
 turn_speed = 8.0

@@ -168,7 +168,7 @@ func _set_hit_flash(strength: float) -> void:
 	_glow.set_shader_parameter(&"hit_flash", strength)
 
 
-func _show_wound(away: Vector3, level: float, heavy: bool, sweep: int) -> void:
+func _show_wound(away: Vector3, level: float, heavy: bool, sweep: int, _kind := -1) -> void:
 	_play_impact(HEAVY_IMPACT if heavy else LIGHT_IMPACT, level)
 	if not _cuts:
 		return
@@ -231,7 +231,7 @@ func _clear_landing_exceptions() -> void:
 		_underfoot.remove_at(i)
 
 
-func take_damage(amount: float, push := Vector3.ZERO) -> void:
+func take_damage(amount: float, push := Vector3.ZERO, _kind := -1) -> void:
 	if multiplayer.is_server() and not is_dead and amount > 0.0:
 		push.y = 0.0
 		var away := push.normalized() if not push.is_zero_approx() else global_basis.z

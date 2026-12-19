@@ -6,9 +6,10 @@ class_name GameInfo
 ## - Protocol version: bump PROTOCOL_VERSION whenever network messages or
 ##   synced data change in a way older builds can't understand.
 ## Clients and servers whose versions differ refuse to play together (Network).
-## Protocol 35 sends confirmed impact cues to the affected player only.
+## Protocol 36 adds the attacking enemy's hit sound path to Player._rpc_blood.
+## Protocol 37 adds the landing Player.Impact to EnemyBody._rpc_wound.
 
-const PROTOCOL_VERSION := 35
+const PROTOCOL_VERSION := 37
 
 
 static func get_game_name() -> String:

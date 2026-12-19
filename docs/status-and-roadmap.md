@@ -1,6 +1,6 @@
 # Vision, status and roadmap
 
-Development snapshot on 2026-12-18, game version 0.2.0, network protocol 35.
+Development snapshot on 2026-12-18, game version 0.2.0, network protocol 37.
 Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
 ## The game
@@ -26,6 +26,23 @@ swing and F1/F3 at 85% per finisher.
 plus S2 when blocked.
 **Phase 4C.7 voice playtest.** Cataclysm approved in game. Every Ground Slam
 now uses one of G1–G3 without consecutive repeats. Wait for owner feedback.
+**Phase 4D.1 Temple Husk voice approved takes in game.** Scream A3/B3, idle groan 2 and
+death cry 3.
+**Phase 4D.2 Husk attack layers in game.** Effort L2/H1, arm swing L1/H4 and Warrior
+hit L1/H1, protocol 36.
+**Phase 4D.3 Husk footsteps in game.** Wet soft step 2 at measured walk and run
+landings. Await loudness feedback.
+Husk sound variation: pitch ±2.5% (`pitch_variation` 1.025, also the Warrior hit),
+volume ±1 dB on every Husk sound; sword impacts on the Husk keep their pitch (`impact_pitch_variation`
+1). The earlier ±6% was too much.
+**Phase 4D.4 Husk pain grunts in game** (light dry 2, wet 1, wet 2; heavy 2, 3).
+Known gap: a repeat light stagger doesn't replay the recoil or grunt on clients.
+**Phase 4D.5 Husk dissolve whoosh in game** (dark whoosh 1 and 3).
+**Husk aggro and death falls.** It screams on sight and always runs (walk kept, unused).
+It falls with `die_forward` or `die_backward` by the killing blow's direction, then
+dissolves halfway through the fall with the whoosh. Ready for review.
+**Husk sword impacts per attack** (protocol 37): slash light 4, finisher jump 4, Ground
+Slam jump 1, Charge heavy 4, plus the killing-blow layer overkill 2. Awaiting playtest.
 **Phase 4C.8 in playtest.** Worn temple stone C at low volume, with slight
 pitch and level changes. One recording so far. Await feedback on loudness.
 

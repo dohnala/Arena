@@ -6,10 +6,14 @@ extends SceneTree
 ## Each source FBX in enemies/animations/mixamo/zombie/ is imported on its own
 ## as an AnimationLibrary, retargeted to Godot's humanoid profile with
 ## enemies/animations/mixamo_bone_map_rig5.tres (these clips came off a rig
-## Mixamo named "mixamorig5"; see their .import files). Per clip, this script:
+## Mixamo named "mixamorig5"; see their .import files). Die_Forward and
+## Die_Backward came off a plain "mixamorig" rig and use the Warrior's
+## characters/animations/mixamo_bone_map.tres instead. Per clip, this script:
 ##   - renames it (Mixamo names every clip "mixamo_com"),
 ##   - sets looping for the idles, the walk and the run,
-##   - removes the hips' average horizontal travel, so it plays in place (the
+##   - except for the deaths (KEEP_TRAVEL: the body falls where the clip
+##     takes it, so the feet don't slide back), removes the hips' average
+##     horizontal travel, so it plays in place (the
 ##     husk's script moves the body), keeping the sway within each step, and
 ##     stores that travel as metadata "root_velocity" (humanoid-normalised
 ##     units per second, x/z; × the skeleton's motion_scale × the body's scale
@@ -37,7 +41,11 @@ const CLIPS := {
 	"Attack_1": ["attack_1", false],
 	"Attack_2": ["attack_2", false],
 	"Attack_3": ["attack_3", false],
+	"Die_Forward": ["die_forward", false],
+	"Die_Backward": ["die_backward", false],
 }
+## Clips that keep their hips travel (root_velocity is left zero).
+const KEEP_TRAVEL := ["die_forward", "die_backward"]
 ## Clips downloaded in place (no hips travel to read): their ground speed,
 ## measured from the feet instead (how fast a planted foot moves back under
 ## the body), in humanoid-normalised units per second like root_velocity.
@@ -81,7 +89,10 @@ func _initialize() -> void:
 		var animation: Animation = imported.get_animation(imported.get_animation_list()[0]).duplicate(true)
 		animation.resource_name = clip_name
 		animation.loop_mode = Animation.LOOP_LINEAR if CLIPS[source][1] else Animation.LOOP_NONE
-		_make_in_place(animation)
+		if clip_name in KEEP_TRAVEL:
+			animation.set_meta(&"root_velocity", Vector3.ZERO)
+		else:
+			_make_in_place(animation)
 		if IN_PLACE_SPEEDS.has(clip_name):
 			animation.set_meta(&"root_velocity", IN_PLACE_SPEEDS[clip_name])
 		if HIT_TIMES.has(clip_name):

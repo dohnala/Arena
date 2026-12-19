@@ -106,8 +106,8 @@ func _ready() -> void:
 
 
 ## Takes `amount` damage (never below 0). A dummy doesn't move: `_push` (the
-## hit's knockback) is ignored.
-func take_damage(amount: float, _push := Vector3.ZERO) -> void:
+## hit's knockback) and `_kind` (the Player.Impact that landed) are ignored.
+func take_damage(amount: float, _push := Vector3.ZERO, _kind := -1) -> void:
 	if amount <= 0.0 or is_dead:
 		return
 	health -= amount

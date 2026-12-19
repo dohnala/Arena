@@ -101,7 +101,7 @@ Git at `809f855` with their matching `.import` files.
 Adding a Mixamo clip:
 
 1. The owner downloads it: FBX, without skin, in place if offered.
-2. Put it in the `mixamo/` folder and copy a neighbour's import settings: imported as an AnimationLibrary, with the bone map, `fix_silhouette` and `fbx/importer=0`. The zombie clips need `mixamo_bone_map_rig5.tres`.
+2. Put it in the `mixamo/` folder and copy a neighbour's import settings: imported as an AnimationLibrary, with the bone map, `fix_silhouette` and `fbx/importer=0`. The zombie clips need `mixamo_bone_map_rig5.tres`, except `Die_Forward` and `Die_Backward`, which came off a plain `mixamorig` rig and use `characters/animations/mixamo_bone_map.tres`. Check a new clip's rig name in the FBX before picking the map.
 3. Add it to the build script's table (`build_sword_library.gd` or `build_husk_library.gd`) and run that script.
 4. Enter measured values in the script, not in the `.res`: wind-up cuts, hit times, strike ends, speeds.
 

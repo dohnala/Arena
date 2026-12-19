@@ -227,7 +227,7 @@ Small undead guardian, about the player's height. "Small" means players run thro
 Behaviour, server only:
 
 ```
-IDLE → player noticed → WALK → after 2–4 s → SCREAM → RUN (until it gives up)
+IDLE → player noticed → SCREAM at once → RUN (until it gives up)
         target in reach for 0.5 s and an attack ready → ATTACK → back to the chase
         hit during a wind-up, or a heavy hit from the front → STAGGER
 ```
@@ -242,6 +242,68 @@ IDLE → player noticed → WALK → after 2–4 s → SCREAM → RUN (until it 
 - The hit moment is the clip's `hit_time` metadata. The server reads it from its own `AnimationPlayer`, so **husk animations must keep running on the headless server**.
 - It finds its way on the level's navigation mesh. Re-bake after moving walls or props ([command](godot-and-ziva.md#tools)).
 - F4 tints it: yellow = a hit would interrupt, red = unstoppable, blue = staggered.
+- It screams the moment it notices a player and runs from then on (`scream_delay` 0, the
+  owner's choice). WALK and its clip stay: a non-zero `scream_delay` walks until the scream.
+- Death: it falls with `die_backward` when the killing blow pushes it back (a hit from the
+  front, or one without a direction) and `die_forward` when hit from behind. The clips keep
+  their hips travel, about 1.6 m. Halfway through the fall the ash dissolve starts over
+  the fallen body with the whoosh, like the Ravager. Every peer follows its own fall: the
+  killing wound event arrives before the health that kills it, so all pick the same clip.
+
+Voice (rendered machines only; the server creates no player). One 3D voice per Husk
+at 85% of its height follows the rendered clip, so offline and clients behave alike:
+
+- Scream: `scream_a3` or `scream_b3`, never the same twice in a row, when the scream
+  clip starts. A viewer who first sees it more than 0.3 s in (a late join) stays silent.
+- Idle groan: `idle_groan_2` every 7–15 s (`idle_groan_interval`) while an idle clip
+  shows. It never cuts another line.
+- Death cry: `death_cry_3`, cutting anything else, as the fall starts.
+- Tune `voice_volume_db` under Voice. The approved ElevenLabs takes in
+  `assets/audio/temple_husk/` are 24 kHz mono WAVs at −23 dBFS RMS for screams,
+  −30 for the groan and −24 for the death cry. Scream B needed +3.7 dB after the
+  mono fold-down.
+
+Attack sounds, layered like the Warrior's (rendered machines only):
+
+- Effort through the same voice: `effort_light_2` for `attack_1`/`attack_2`,
+  `effort_heavy_1` for `attack_3`, peaking `effort_lead` (0.12 s) before hit_time.
+  Subtle on purpose: −32 and −29 dBFS RMS.
+- Arm swing at 60% of its height: `swing_light_1` / `swing_heavy_4` (−30 / −28),
+  placed so the take's loudest 10 ms (0.10 / 0.22 s in) falls on hit_time. Misses
+  play too; an interrupted wind-up changes clip first and stays silent. Seeks of
+  0.25 s or more (a client catching up) skip layers instead of firing them late.
+- Tune `effort_volume_db`,
+  `swing_volume_db` and `effort_lead` under Attack sounds.
+- Contact on the Warrior is `EnemyAttack.hit_sound` (one_hand `warrior_hit_light_1`,
+  two_hand `warrior_hit_heavy_1`, −25 / −23). The server sends its path with the
+  blood event; every viewer plays it at that Warrior's chest. Clients wait
+  SYNC_DELAY_TICKS (≈117 ms) so it lands on the swing they see. Tune
+  `enemy_hit_volume_db` on Player. Ravager attacks have no hit_sound yet.
+- Footsteps: the single wet take `step_wet_soft_2` (−32 dBFS RMS, 3 ms fade-in)
+  plays at measured foot landings in the looping clips: walk 2.30 and 3.85 s of
+  4.07 s (a slow, limping shuffle), run 0.17 and 0.60 s of 0.8 s. The clips play
+  speed-matched, so clip time stays in step with the feet on every client. Bone
+  height alone was too flat in the shuffle for the Warrior's lower-foot method.
+  Tune `walk_step_volume_db` (−18), `run_step_volume_db` (−16) and the step times
+  under Footsteps. Both sit below the Warrior's −14 dB stone steps.
+- Stagger pain grunts on the voice: light takes `pain_light_dry_2`, `pain_light_wet_1`,
+  `pain_light_wet_2` (−26 dBFS RMS) for hit_small, heavy `pain_heavy_2`, `pain_heavy_3`
+  (−25) for hit_big, random without repeats, trimmed to start on the impact. They
+  play when the rendered clip enters a stagger within 0.3 s of its CLIP_STARTS
+  impact, or jumps back more than 0.2 s inside it (a repeat stagger). Tune
+  `pain_volume_db`. Known gap: clients ignore the server's clip phase, so a repeat
+  light stagger replays neither the recoil nor the grunt there (offline and on the
+  host it does).
+- Dissolve: at death a dark whoosh (`dissolve_whoosh_1` or `_3`, −28 dBFS RMS, about
+  1.9 s, random without repeats) plays from its own player at mid-body as the ash
+  crumble starts, halfway through the fall. Tune `dissolve_volume_db`.
+- Variation: `pitch_variation` (random pitch 1/x..x) and `volume_variation_db` under
+  Sound variation apply to every Husk sound, including the sword impacts on it;
+  Player's `enemy_hit_pitch_variation` does the Warrior hit. Pitch is 1.025 (±2.5%,
+  like the Warrior's steps) and volume ±1 dB on every Husk sound, chosen by the owner after
+  hearing the raw takes; the earlier 1.06 (about a semitone) was too much. The sword
+  impacts on the Husk and the kill layer use `impact_pitch_variation`, off (1):
+  the owner heard the slash impact change too much even at 1.025.
 
 ### Training dummy
 
@@ -368,9 +430,15 @@ Effects are visual only, run separately on every machine and switch themselves o
 | `SpawnRift` | A spawn's rune circle with closing rings |
 
 Each confirmed wound plays a spatial impact at the wound height, even on a
-killing blow. The Temple Husk uses wet cuts and the Ravager uses steel clashes.
-The server's heavy flag selects the heavier sound at 300 kg·m/s, covering
-finishers, Ground Slam and Charge. Misses play only the swing. Each contact
+killing blow. The Ravager uses steel clashes, chosen by the server's heavy flag at
+300 kg·m/s (finishers, Ground Slam and Charge). The Temple Husk plays a gory impact
+per attack, from the Player.Impact the wound carries (protocol 37): `husk_slash`
+(combo slashes, −24 dBFS RMS), `husk_finisher` (combo finishers), `husk_special`
+(Ground Slam) and `husk_charge` (Charge), all −22 dBFS RMS. Other hits fall back to its light or heavy wet cut. A killing blow
+also layers `husk_kill` (1.2 s overkill burst, −21 dBFS RMS) at the
+wound, on top of the hit's own impact and the death cry. Each viewer plays it at
+death: the killing wound arrives just before the health that kills, so no extra
+network message is needed. Misses play only the swing. Each contact
 gets a separate voice that frees itself on completion. Tune `impact_volume_db`
 under Hits per enemy. The four approved Round 4 mono WAVs in
 `assets/audio/warrior/` use −25 dBFS RMS for light hits and −22 for heavy.

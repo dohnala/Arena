@@ -14,6 +14,9 @@ extends Resource
 ## Seconds from the end of this attack (finished or interrupted) until it
 ## can be used again.
 @export_range(0.0, 60.0, 0.1, "or_greater", "suffix:s") var cooldown := 3.0
+## Played at the Warrior by every viewer on each confirmed hit of this attack
+## (sent with the blood event). Empty: the hit makes no sound of its own.
+@export var hit_sound: AudioStream
 
 
 ## Damage for one hit.

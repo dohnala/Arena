@@ -18,7 +18,10 @@ extends CharacterBody3D
 ## Enemies with directional wounds receive the sword arc for slashes and Ground Slam.
 ## The server locks the death position, facing and clip once. Dead players stay
 ## connected and visible but stop simulating and cannot be targeted.
-## Each enemy hit sends its own world-space spray direction to current viewers.
+## Each enemy hit sends its own world-space spray direction to current viewers,
+## plus the attack's hit sound path (protocol 36), played at this Warrior's chest.
+## Enemy hits pass the Impact that landed to take_damage (slash, finisher, Slam
+## or charge), which the Husk sends with its wound (protocol 37).
 
 ## Confirm contact once per swing or charge. Only the owner receives feedback.
 enum Impact { SLASH, FINISHER, CHARGE, DAMAGE, SLAM }
@@ -70,6 +73,10 @@ signal health_changed(health: float, max_health: float)
 		health = health  # Re-clamp.
 ## Visual drops per enemy hit. Zero disables the spray locally.
 @export_range(0, 40) var blood_drop_count := 20
+## Gain for the attacking enemy's hit sound on this Warrior (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var enemy_hit_volume_db := 0.0
+## Enemy hit sounds play at a random pitch between 1/x and x. 1 = off (raw).
+@export_range(1.0, 1.2, 0.005) var enemy_hit_pitch_variation := 1.025
 @export_group("")
 
 ## Current health, 0..max_health. The server sets it to max_health when the
@@ -350,15 +357,18 @@ func _die(already_dead: bool) -> void:
 
 
 ## Server: the reaction is visual only, with no knockback or input lock.
-func take_damage(amount: float, blow := Vector3.ZERO) -> void:
+## `hit_sound`: the attack's own contact sound (EnemyAttack.hit_sound), sent
+## by path with the blood so every viewer hears it at this Warrior.
+func take_damage(amount: float, blow := Vector3.ZERO, hit_sound: AudioStream = null) -> void:
 	if is_dead or amount <= 0.0 or not multiplayer.is_server():
 		return
 	if not blow.is_zero_approx():
-		_rpc_blood(blow)
+		var sound_path := hit_sound.resource_path if hit_sound else ""
+		_rpc_blood(blow, sound_path)
 		if Network.is_online():
 			for viewer: Player in get_tree().get_nodes_in_group(GROUP):
 				if not viewer.is_local():
-					_rpc_blood.rpc_id(viewer.get_peer_id(), blow)
+					_rpc_blood.rpc_id(viewer.get_peer_id(), blow, sound_path)
 	_confirm_impact(Impact.DAMAGE, blow)
 	health -= amount
 
@@ -380,10 +390,34 @@ func _rpc_impact(kind: Impact, direction: Vector3) -> void:
 ## Anchor to the rendered chest, including prediction smoothing. Separate
 ## one-shots keep simultaneous hits from overwriting one another.
 @rpc("authority", "call_remote", "reliable")
-func _rpc_blood(blow: Vector3) -> void:
-	if DisplayServer.get_name() == "headless" or blood_drop_count == 0:
+func _rpc_blood(blow: Vector3, sound_path: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if sound_path.begins_with("res://assets/audio/") and ResourceLoader.exists(sound_path):
+		_play_enemy_hit(load(sound_path))
+	if blood_drop_count == 0:
 		return
 	IchorSpray.burst_blood(self, pivot.global_position + Vector3.UP * 0.65, blow, blood_drop_count)
+
+
+## One voice per hit at the chest, so simultaneous hits don't cut each other off.
+## Clients show enemies SYNC_DELAY_TICKS in the past but get this event at
+## once, so wait that long: the contact then lands on the swing they see.
+func _play_enemy_hit(sound: AudioStream) -> void:
+	var voice := AudioStreamPlayer3D.new()
+	voice.stream = sound
+	voice.unit_size = 32.0  # Match the other combat sounds at the camera distance.
+	voice.max_db = 0.0
+	voice.volume_db = enemy_hit_volume_db
+	# Each viewer varies the single take slightly so repeated hits differ.
+	voice.pitch_scale = randf_range(1.0 / enemy_hit_pitch_variation, enemy_hit_pitch_variation)
+	voice.finished.connect(voice.queue_free)
+	pivot.add_child(voice)
+	voice.position.y = 0.65
+	if multiplayer.is_server():
+		voice.play()
+	else:
+		get_tree().create_timer(EnemyBody.SYNC_DELAY_TICKS / Engine.physics_ticks_per_second).timeout.connect(voice.play)
 
 
 ## The peer that controls this player (its node name).
@@ -710,7 +744,7 @@ func _apply_charge_hits(from: Vector3, to: Vector3) -> void:
 			var aside := at - closest
 			if aside.length_squared() > 0.0001:
 				aside = aside.normalized() * 0.6
-			_damage(enemy, (charge_direction + aside).normalized() * knockback_charge)
+			_damage(enemy, (charge_direction + aside).normalized() * knockback_charge, Impact.CHARGE)
 
 #endregion
 
@@ -990,7 +1024,7 @@ func _apply_attack_hits(from: float, to: float) -> void:
 					else:
 						_confirm_impact(Impact.SLASH, -side if combo_step == COMBO_OPENER else side)
 				_hit_enemies[i][enemy] = true
-				_blade_hit(enemy, global_position, knockback, clip, i)
+				_blade_hit(enemy, global_position, knockback, clip, i, Impact.FINISHER if combo_step == COMBO_FINISHER else Impact.SLASH)
 
 
 ## The special attack lands: damages every enemy around the landing hit's
@@ -1000,21 +1034,22 @@ func _apply_special_hit() -> void:
 		return
 	var centre := global_position + Vector3(attack_direction.x, 0.0, attack_direction.z).normalized() * special_attack_offset
 	for enemy in AttackHits.enemies_in_sector(get_tree(), centre, attack_direction, get_special_attack_distance(), 0.0, 360.0):
-		_blade_hit(enemy, centre, knockback_special, &"attack_jump", 0)
+		_blade_hit(enemy, centre, knockback_special, &"attack_jump", 0, Impact.SLAM)
 
 
-func _blade_hit(enemy: Node3D, centre: Vector3, impulse: float, clip: StringName, hit: int) -> void:
+func _blade_hit(enemy: Node3D, centre: Vector3, impulse: float, clip: StringName, hit: int, kind: Impact) -> void:
 	var away := _away(centre, enemy, attack_direction)
 	if enemy.has_method(&"take_slash"):
 		enemy.take_slash(roll_damage(), away, impulse, global_position.y, clip, hit)
 	else:
-		_damage(enemy, away * impulse)
+		_damage(enemy, away * impulse, kind)
 
 
-## `push`: the hit's knockback (direction × impulse, kg·m/s).
-func _damage(enemy: Node3D, push: Vector3) -> void:
+## `push`: the hit's knockback (direction × impulse, kg·m/s). `kind`: which
+## attack landed (an Impact), so the enemy can sound it (the Husk does).
+func _damage(enemy: Node3D, push: Vector3, kind: Impact) -> void:
 	if enemy.has_method(&"take_damage"):
-		enemy.take_damage(roll_damage(), push)
+		enemy.take_damage(roll_damage(), push, kind)
 
 
 ## Horizontal direction from `from` to `enemy`; `fallback` (flattened) when
