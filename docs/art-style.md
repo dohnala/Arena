@@ -37,7 +37,7 @@ Earlier settings caused health bars to jitter and the camera to jump with attack
 | Warrior wounds | Short spray of dark red drops with a thick black rim. Fewer drops than a sword strike, no floor stains |
 | Undead death | Black ash, **not** grey, green or glowing |
 | Spawning | Burning orange rune circle |
-| Players | Soft colours at the feet (`PlayerColors`) as a thin rim like the enemy telegraphs' (no fill, 0.65 opacity, `player_ring.gdshader`); bodies unchanged |
+| Players | Soft colours at the feet (`PlayerColors`) as a thin rim like the enemy telegraphs' (no fill, 0.65 opacity, `player_ring.gdshader`), shown only with two or more players in the arena; bodies unchanged |
 | HUD | Slate, gold frames, red drapes, parchment text |
 | Cooldowns | Grey icon with a number, no sweep or bar |
 

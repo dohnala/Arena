@@ -658,6 +658,12 @@ func set_color(color: Color) -> void:
 	_color_ring.material_override = material
 
 
+## Player shows the ring only while another player is in the arena. A fallen
+## player's ring stays hidden.
+func set_ring_visible(shown: bool) -> void:
+	_color_ring.visible = shown and not _fallen
+
+
 func _process(delta: float) -> void:
 	_reaction.speed = hit_reaction_speed
 	var in_action := attacking or charging or dashing or special_attacking

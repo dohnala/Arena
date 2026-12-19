@@ -1,5 +1,6 @@
 class_name PlayerColors
-## Player colors, one per player slot (shown as the ring at the player's feet).
+## Player colors, one per player slot (shown as the ring at the player's feet
+## while two or more players are in the arena).
 ## The server gives each player a free slot.
 ##
 ## Soft, slightly desaturated tones that sit well on the warm temple floor

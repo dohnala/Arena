@@ -319,6 +319,7 @@ func _ready() -> void:
 	if multiplayer.is_server():
 		health = max_health
 	_apply_color()
+	_refresh_rings(get_tree())
 	var model: PlayerModel = $Pivot/PlayerModel
 	model.run_speed = speed
 	model.slash_speed = speed * slash_speed_ratio
@@ -426,6 +427,22 @@ func _play_enemy_hit(sound: AudioStream) -> void:
 		voice.play()
 	else:
 		get_tree().create_timer(EnemyBody.SYNC_DELAY_TICKS / Engine.physics_ticks_per_second).timeout.connect(voice.play)
+
+
+func _exit_tree() -> void:
+	# This player is still in the group here, so count after it has left.
+	_refresh_rings.call_deferred(get_tree())
+
+
+## The colour rings only tell players apart, so a player alone in the arena has
+## none. Each machine counts its own Player nodes: purely visual, no sync.
+static func _refresh_rings(tree: SceneTree) -> void:
+	if not is_instance_valid(tree):
+		return
+	var players := tree.get_nodes_in_group(GROUP).filter(
+			func(node: Node) -> bool: return node.is_inside_tree() and not node.is_queued_for_deletion())
+	for player: Player in players:
+		(player.get_node(^"Pivot/PlayerModel") as PlayerModel).set_ring_visible(players.size() > 1)
 
 
 ## The peer that controls this player (its node name).
