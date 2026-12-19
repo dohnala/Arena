@@ -65,8 +65,9 @@ var _draw_velocity := Vector3.ZERO
 ## with different leg proportions strides a little differently; measured from
 ## the planted toe on the warrior (6.59 vs 6.28 m/s). Re-measure for a new body.
 @export var run_stride_correction := 1.048
-## Opacity of the player-color ring at the feet (0 = invisible, 1 = solid).
-@export_range(0.0, 1.0) var ring_opacity := 0.6
+## Overall opacity of the player-color ring at the feet (0 = invisible). 0.65
+## matches the enemy landing warning; the halo is fainter than the rim.
+@export_range(0.0, 1.0) var ring_opacity := 0.65
 ## How quickly the body turns towards the movement direction (higher = snappier).
 @export var turn_speed := 20.0
 ## How quickly the idle/sprint blend follows speed changes (higher = snappier).
@@ -124,6 +125,7 @@ var charging := false:
 
 signal slam_landed
 
+const RING_SHADER := preload("res://assets/shaders/player_ring.gdshader")
 const BLEND_PARAM := &"parameters/Locomotion/blend_position"
 const SPRINT_RATE_PARAM := &"parameters/Locomotion/Sprint/Rate/scale"
 const ROLL_RATE_PARAM := &"parameters/Dash/Rate/scale"
@@ -646,13 +648,13 @@ func set_attack(is_attacking: bool, index: int, count: int) -> void:
 
 
 ## Shows the player's color as a ring at the feet (the textured body stays
-## as painted).
+## as painted), drawn like the enemy telegraphs' rim with a clear
+## inside (player_ring.gdshader).
 func set_color(color: Color) -> void:
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	# Lets the floor show through so the ring reads as a marking, not an object.
-	material.albedo_color = Color(color, ring_opacity)
+	var material := ShaderMaterial.new()
+	material.shader = RING_SHADER
+	material.set_shader_parameter(&"colour", color)
+	material.set_shader_parameter(&"opacity", ring_opacity)
 	_color_ring.material_override = material
 
 

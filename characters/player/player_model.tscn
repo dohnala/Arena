@@ -14,11 +14,8 @@
 [ext_resource type="Script" path="res://effects/ground_cracks.gd" id="12_ground_cracks"]
 [ext_resource type="Script" path="res://effects/impact_sparks.gd" id="13_impact_sparks"]
 
-[sub_resource type="TorusMesh" id="TorusMesh_ring"]
-inner_radius = 0.6
-outer_radius = 0.72
-rings = 48
-ring_segments = 6
+[sub_resource type="PlaneMesh" id="PlaneMesh_ring"]
+size = Vector2(2, 2)
 
 [node name="PlayerModel" type="Node3D" unique_id=1087269274]
 physics_interpolation_mode = 2
@@ -38,9 +35,9 @@ bone_name = "RightHand"
 transform = Transform3D(-0.10380968, 0.29527378, -0.18511713, -5.4186042e-09, 0.19315514, 0.30809498, 0.34850392, 0.087953895, -0.055141266, -0.0046, 0.0771, 0.0109)
 
 [node name="ColorRing" type="MeshInstance3D" parent="." unique_id=1530442671]
-transform = Transform3D(1, 0, 0, 0, 0.15, 0, 0, 0, 1, 0, -0.98, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.97, 0)
 cast_shadow = 0
-mesh = SubResource("TorusMesh_ring")
+mesh = SubResource("PlaneMesh_ring")
 
 [node name="AnimationTree" type="AnimationTree" parent="." unique_id=1222017828]
 root_node = NodePath("../Body")
