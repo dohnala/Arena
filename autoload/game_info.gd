@@ -9,7 +9,10 @@ class_name GameInfo
 ## Protocol 36 adds the attacking enemy's hit sound path to Player._rpc_blood.
 ## Protocol 37 adds the landing Player.Impact to EnemyBody._rpc_wound.
 
-const PROTOCOL_VERSION := 37
+## Protocol 38 adds the Warrior pain tier to Player._rpc_blood.
+## Protocol 39 adds the Ravager aggro roar event for current viewers.
+## Protocol 40 replaces the roar RPC with the synchronized Ravager roar clip.
+const PROTOCOL_VERSION := 40
 
 
 static func get_game_name() -> String:

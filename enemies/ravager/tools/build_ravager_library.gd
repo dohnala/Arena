@@ -1,5 +1,6 @@
 extends SceneTree
-## Builds the Ravager's retargeted mutant library. Run after importing the FBXs:
+## Builds the Ravager's retargeted mutant library, including the stationary aggro roar.
+## Run after importing the FBXs:
 ## Godot --headless --path . --script res://enemies/ravager/tools/build_ravager_library.gd
 ## The body drives horizontal jump travel and turning on the server. Keep
 ## vertical motion and local pivot sway on the rig. Record the apex so the
@@ -11,7 +12,7 @@ extends SceneTree
 const SOURCE := "res://enemies/animations/mixamo/mutant/"
 const OUTPUT := "res://enemies/ravager/ravager_animations.res"
 const CLIPS := [
-	"Idle", "Run", "Turn_Left_90", "Turn_Right_90", "Die",
+	"Idle", "Run", "Turn_Left_90", "Turn_Right_90", "Die", "Roar",
 	"Attack_Swipe_Left", "Attack_Swipe_Right", "Attack_Jump",
 ]
 ## Clip seconds at maximum swipe reach or ground contact, sampled at 30 fps.

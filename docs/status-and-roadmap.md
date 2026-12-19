@@ -1,6 +1,6 @@
 # Vision, status and roadmap
 
-Development snapshot on 2026-12-18, game version 0.2.0, network protocol 37.
+Development snapshot on 2026-12-19, game version 0.2.0, network protocol 40.
 Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
 ## The game
@@ -43,8 +43,11 @@ It falls with `die_forward` or `die_backward` by the killing blow's direction, t
 dissolves halfway through the fall with the whoosh. Ready for review.
 **Husk sword impacts per attack** (protocol 37): slash light 4, finisher jump 4, Ground
 Slam jump 1, Charge heavy 4, plus the killing-blow layer overkill 2. Awaiting playtest.
-**Phase 4C.8 in playtest.** Worn temple stone C at low volume, with slight
-pitch and level changes. One recording so far. Await feedback on loudness.
+For audio testing the level has one Ravager at (2, 0, −6) and no Husks.
+The original (−2, 0, −10) clipped the raised head at the top of the opening view.
+**Phase 4C.8 approved.** Six worn stone steps without immediate repeats, about 15 dB below combat.
+**Phase 4C.9 approved.** Warrior small pain S1/S2 at 65%, heavy H1/H2 and
+death D1/D2 at 100%. Protocol 38 carries pain severity on confirmed hits.
 
 **Phase 3 approved with hold to attack.** Phase 3B validation passed with injected
 mouse/keyboard and gamepad events at fixed 30, 60 and 120 FPS. Replaying 1,800 ticks
@@ -142,7 +145,7 @@ attributes/buffs/debuffs, automated tests, continuous integration.
 
 ## Technical debt and risks
 
-- **Public repository with raw Mixamo files.** On 2026-12-17 the GitHub repository answered unauthenticated requests, and 63 raw Mixamo FBX files are tracked. The project's notes say Mixamo forbids redistributing raw files. The owner must decide; don't rewrite history on your own.
+- **Raw Mixamo sources.** The owner approved including these files in the repository. The repository was publicly accessible on 2026-12-17. The project's earlier notes flag a redistribution concern. Repository approval does not establish third-party licensing rights.
 - **The newest visuals weren't tested online.** Spawn, death and late join passed an online test, but before the ash style, the rune image, the closing rings and the smaller circle. Those were checked in offline renders only.
 - **Attack reach is predicted against moving enemies.** `Player.simulate()` reads enemy positions. A client sees husks about 7 ticks plus latency in the past, so client and server can disagree on where an attack stops, causing a correction. Comments saying enemies are "part of the level" date from the dummies.
 - **Blocking enemies and prediction.** Players can pass under an airborne Ravager. Test for movement corrections when crossing at takeoff or impact under lag.
@@ -154,9 +157,26 @@ attributes/buffs/debuffs, automated tests, continuous integration.
 - **Four abilities on a three-slot HUD slab:** the backplate art was painted for three.
 - **Sample output in `server-operations.md`** shows older log wording.
 
+## Phase 4E — Ravager audio complete
+
+**Phase 4E.1 approved.** Ravager aggro uses Ancient Predator A1 and A2 without
+immediate repeats during the Mixamo roar.
+**Phase 4E.2 approved.** Idle breaths B2–B4 and growls G1/G2 share the roar voice.
+**Phase 4E.3 approved.** F1 follows run contacts at Husk-like volume. M1 follows
+60% of steps. Running reuses the approved breaths and growls at shorter intervals.
+**Phase 4E.4 and swipe contact from 4E.6 approved.** E1/E2 alternate with
+S4 on both hands. Successful swipes alternate I1+I3 and I1+I4 (mix B).
+**Phase 4E.5 and jump contact from 4E.6 approved.** Cataclysm version 3
+plays on both hits and misses, with a separate crush for each Warrior hit.
+Use the normal 15 m detection range for playtests. The opening
+roar now leaves two seconds for pursuit on foot before jumps become eligible.
+**Phase 4E.7 approved.** Ravager pain uses L3 at 50% and alternating H1/H2
+on all nonlethal heavy hits, with about ±2.5% pitch variation.
+**Phase 4E.8 approved.** Fallen Beast and Shattered Obsidian alternate
+across Ravager deaths. Both enemies now use EnemyBody's kill and dissolve sounds.
+
 ## Next steps
 
-**Warrior combat audio is the current feature.** Playtest quiet footsteps during running and combat.
 Ravager Stage 4 still requires owner approval after each effect.
 The landing effects are approved. Ravager spawn VFX are deferred until the spawning system is decided.
 

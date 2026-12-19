@@ -1,9 +1,10 @@
 class_name PlayerModel
 extends Node3D
-## Quiet temple steps follow rendered foot plants, including steered slashes.
+## Six temple steps follow rendered foot plants without immediate repeats, even during steered slashes.
 ## Play one blade sweep as the rendered primary swing enters its trail window,
 ## even on misses. Replay protection comes from set_attack's count guard.
 ## Roll for a separate exertion once per rendered wind-up, independent of contact.
+## Confirmed pain follows the impact. Death cancels pending pain and all exertions.
 ## Entering the rendered Dash animation triggers roll movement and optional
 ## breath once, even when prediction replays the dash during reconciliation.
 ## Charge uses the rendered cooldown and travel distance. A point-blank block
@@ -212,6 +213,15 @@ var _swing_rate := 1.0
 var _voice: AudioStreamPlayer3D
 var _slash_voice: AudioStreamRandomizer
 var _spin_voice: AudioStreamRandomizer
+@export_range(0, 100, 1, "suffix:%") var small_pain_chance := 65
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var pain_volume_db := 0.0
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var death_volume_db := 0.0
+@export_range(0.0, 0.25, 0.005, "suffix:s") var reaction_delay := 0.065
+var _hurt_voice: AudioStreamPlayer3D
+var _small_pain: AudioStreamRandomizer
+var _heavy_pain: AudioStreamRandomizer
+var _death_voice: AudioStreamRandomizer
+var _fallen := false
 ## Leather, gear and stone gain per roll (dB).
 @export_range(-40.0, 6.0, 0.5, "suffix:dB") var roll_volume_db := 0.0
 ## Chance of adding a breath to each roll (%).
@@ -222,7 +232,7 @@ var _roll_audio: AudioStreamPlayer3D
 var _roll_voice: AudioStreamPlayer3D
 var _showing_roll := false
 ## Stone boot gain (dB). Keep the rapid stride well below sword movement.
-@export_range(-60.0, 0.0, 0.5, "suffix:dB") var footstep_volume_db := -14.0
+@export_range(-60.0, 0.0, 0.5, "suffix:dB") var footstep_volume_db := -9.0
 var _footstep: AudioStreamPlayer3D
 var _leg_skeleton: Skeleton3D
 var _left_foot: int
@@ -357,9 +367,40 @@ func react_to_hit() -> void:
 		_reaction.active = true
 
 
+func queue_pain(pain: Player.Pain) -> void:
+	if _fallen or not _hurt_voice:
+		return
+	if pain == Player.Pain.SMALL and randi_range(1, 100) > small_pain_chance:
+		return
+	get_tree().create_timer(_reaction_delay()).timeout.connect(_play_pain.bind(pain))
+
+
+## Match the client delay on the enemy's contact sound.
+func _reaction_delay() -> float:
+	var delay := reaction_delay
+	if not multiplayer.is_server():
+		delay += EnemyBody.SYNC_DELAY_TICKS / Engine.physics_ticks_per_second
+	return delay
+
+
+func _play_pain(pain: Player.Pain) -> void:
+	if _fallen:
+		return
+	_hurt_voice.stream = _heavy_pain if pain == Player.Pain.HEAVY else _small_pain
+	_hurt_voice.volume_db = pain_volume_db
+	_hurt_voice.play()
+
+
 func die(index: int, already_dead: bool) -> void:
 	if not _reaction:
 		return
+	_fallen = true
+	for voice: AudioStreamPlayer3D in [_voice, _roll_voice, _charge_voice, _slam_voice, _hurt_voice]:
+		voice.stop()
+	if not already_dead:
+		_hurt_voice.stream = _death_voice
+		_hurt_voice.volume_db = death_volume_db
+		get_tree().create_timer(_reaction_delay()).timeout.connect(_hurt_voice.play)
 	_reaction.active = false
 	_twist.active = false
 	set_process(false)
@@ -371,7 +412,6 @@ func die(index: int, already_dead: bool) -> void:
 	_charge_ghosts.set_active(false)
 	_charge_dust.set_active(false)
 	_slam_flight.stop()
-	_slam_voice.stop()
 	var playback: AnimationNodeStateMachinePlayback = _tree.get(&"parameters/playback")
 	var state := StringName("Death%d" % index)
 	if already_dead or not playback.is_playing():
@@ -716,12 +756,32 @@ func _play_slam_landing(impact: Vector3) -> void:
 
 ## Keep randomizer history per Warrior and sound pool so consecutive uses differ.
 func _setup_action_audio() -> void:
+	_hurt_voice = _audio_player(&"WarriorReaction")
+	_hurt_voice.position.y = 0.65
+	_small_pain = _sample_pool([
+		preload("res://assets/audio/warrior/pain_small_1.wav"),
+		preload("res://assets/audio/warrior/pain_small_2.wav"),
+	])
+	_heavy_pain = _sample_pool([
+		preload("res://assets/audio/warrior/pain_heavy_1.wav"),
+		preload("res://assets/audio/warrior/pain_heavy_2.wav"),
+	])
+	_death_voice = _sample_pool([
+		preload("res://assets/audio/warrior/death_1.wav"),
+		preload("res://assets/audio/warrior/death_2.wav"),
+	])
 	_leg_skeleton = _body.get_node("%GeneralSkeleton")
 	_left_foot = _leg_skeleton.find_bone(&"LeftFoot")
 	_right_foot = _leg_skeleton.find_bone(&"RightFoot")
 	_footstep = _audio_player(&"StoneStep")
-	var steps := AudioStreamRandomizer.new()
-	steps.add_stream(0, preload("res://assets/audio/warrior/step_stone_c.wav"))
+	var steps := _sample_pool([
+		preload("res://assets/audio/warrior/step_stone_c.wav"),
+		preload("res://assets/audio/warrior/step_stone_c2.wav"),
+		preload("res://assets/audio/warrior/step_stone_c3.wav"),
+		preload("res://assets/audio/warrior/step_stone_c4.wav"),
+		preload("res://assets/audio/warrior/step_stone_c5.wav"),
+		preload("res://assets/audio/warrior/step_stone_c6.wav"),
+	])
 	steps.random_pitch = 1.025
 	steps.random_volume_offset_db = 0.75
 	_footstep.stream = steps

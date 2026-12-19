@@ -19,6 +19,7 @@ hit_sound = ExtResource("6_hit_light")
 resource_name = "two_hand"
 script = ExtResource("4_attack")
 clips = Array[StringName]([&"attack_3"])
+heavy_reaction = true
 damage_min = 5
 damage_max = 8
 cooldown = 4.0

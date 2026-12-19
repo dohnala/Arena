@@ -75,6 +75,15 @@ At zero HP the server picks one of two deaths. The Warrior stops acting, loses
 collision and holds the last frame. Both enemy types skip dead players when
 choosing targets and applying hits. Surviving players can still draw aggro.
 
+Warrior reactions use two approved takes each, randomized without immediate
+repeats per Warrior. Husk one-hand attacks and Ravager swipes roll
+`small_pain_chance` (65%) per viewer. The Husk two-hand strike and Ravager
+jump set `EnemyAttack.heavy_reaction` and always play heavy pain. The physical
+hit stays separate. PlayerModel adds `reaction_delay` (65 ms) after contact
+and uses `pain_volume_db` or `death_volume_db`. A lethal hit skips pain.
+A fresh death stops exertions and pain, suppresses queued grunts and plays
+one death cry. Joining on an existing corpse is silent.
+
 ### Primary attack (Cinder Slash)
 
 Each rendered Warrior plays one 3D blade sweep when the clip crosses its first
@@ -181,11 +190,12 @@ Hits also carry a "knockback" vector. **It doesn't move anyone.** Its direction 
 - The build stores clip metadata the game relies on: `root_velocity`, `root_motion`, `root_yaw`, `strike_end`. The **server needs these too**, although it doesn't animate players.
 - Root motion runs one tick late on purpose, because the `AnimationTree` starts a clip one tick late.
 - Running speed and foot speed are matched, so feet don't slide. Re-measure `run_stride_correction` for a new body.
-- Temple footsteps use the single worn stone take C (`step_stone_c.wav`).
+- Temple footsteps draw from six worn stone takes (C through C6) without
+  immediate repeats per Warrior.
   PlayerModel follows the lower ankle as weight shifts, including during
   steered slashes. A 130 ms guard filters quick reversals. Idle, stationary
   attacks, spins, rolls, Charge and Ground Slam suppress ordinary steps.
-  `footstep_volume_db` defaults to −14 dB on the −32 dBFS RMS sample.
+  `footstep_volume_db` defaults to −9 dB on the −32 dBFS RMS samples.
   Slight pitch and gain variation keep repeated steps quiet and varied.
 - `HandGripModifier` closes the right hand on the sword during clips with an open hand.
 
@@ -278,14 +288,14 @@ Attack sounds, layered like the Warrior's (rendered machines only):
   two_hand `warrior_hit_heavy_1`, −25 / −23). The server sends its path with the
   blood event; every viewer plays it at that Warrior's chest. Clients wait
   SYNC_DELAY_TICKS (≈117 ms) so it lands on the swing they see. Tune
-  `enemy_hit_volume_db` on Player. Ravager attacks have no hit_sound yet.
+  `enemy_hit_volume_db` on Player. Ravager swipes use this same contact path.
 - Footsteps: the single wet take `step_wet_soft_2` (−32 dBFS RMS, 3 ms fade-in)
   plays at measured foot landings in the looping clips: walk 2.30 and 3.85 s of
   4.07 s (a slow, limping shuffle), run 0.17 and 0.60 s of 0.8 s. The clips play
   speed-matched, so clip time stays in step with the feet on every client. Bone
   height alone was too flat in the shuffle for the Warrior's lower-foot method.
   Tune `walk_step_volume_db` (−18), `run_step_volume_db` (−16) and the step times
-  under Footsteps. Both sit below the Warrior's −14 dB stone steps.
+  under Footsteps. Both sit below the Warrior's −9 dB stone steps.
 - Stagger pain grunts on the voice: light takes `pain_light_dry_2`, `pain_light_wet_1`,
   `pain_light_wet_2` (−26 dBFS RMS) for hit_small, heavy `pain_heavy_2`, `pain_heavy_3`
   (−25) for hit_big, random without repeats, trimmed to start on the impact. They
@@ -312,14 +322,43 @@ for tests, not placed in any level now.
 
 ### Ravager
 
-Run `main.tscn` offline to fight one Ravager and one Temple Husk. The animation preview hotkeys are retired.
+Run `main.tscn` offline to fight one Ravager without Temple Husks during audio testing. The animation preview hotkeys are retired.
 Stage 3 defaults are provisional. Tune the inherited inspector properties and the Swipe and Jump
 `EnemyAttack` resources on `enemies/ravager/ravager.tscn`.
 
+- Entering aggro plants the Ravager facing its target, like the Husk scream.
+  The full 5.4 s Mixamo roar plays at `roar_speed` (2×). Ancient Predator A1
+  or A2 starts at `roar_cue` (1.5 clip seconds, 0.75 s at default speed).
+  EnemyBody shares facing, spatial voice setup and clip timing with the Husk.
+  Each viewer picks the first take randomly and alternates across encounters.
+  Switching directly to another Warrior stays silent. Losing all targets
+  allows a new roar on reacquisition. Death stops playback. Tune
+  `roar_volume_db` under Voice. Both approved takes are −23 dBFS RMS.
+- During continuous rendered idle each viewer schedules B2–B4 breaths every
+  3–5 s and G1/G2 growls every 8–15 s. Each pool avoids immediate repeats.
+  `breath_gain_db` (−14) and `growl_gain_db` (−8) are relative to the roar.
+  Timers run from cue start. A busy voice delays a due cue until it finishes,
+  with growls first on ties. Running uses the same pools with breaths at −11 dB
+  every 2–3.5 s and growls at −8 dB every 4–8 s of running. Run timers pause
+  between pursuits. Idle starts fresh. Leaving both clips stops these vocals.
+  No network event or headless playback is needed.
+- F1 lands at frames 10 and 23 of the 26-frame run loop (30 fps, speed matched).
+  Pitch varies by about ±2.5%. M1 follows 60% of contacts by 35–80 ms.
+  Both samples are −23 dBFS RMS. Under Footsteps, F1 defaults to −25 dB
+  (about −48 dBFS like the running Husk) and M1 to −32 dB. Both vary ±0.6 dB.
+  Leaving the run cancels pending armour cues. Large clip seeks skip contacts.
 - Idle until a player comes within 15 m, retain the target to 30 m. Run at 5.5 m/s with playback
   matched to actual ground travel. Pivots over 70 degrees use a 90 degree turn at 3.5x.
 - The 1.05 m radius, 3.7 m high capsule blocks players. Health is 60. No stagger yet.
 - Plan two or three swipes with a 50% chance each. Pick either starting hand and alternate.
+  Each rendered swipe plays E1 or E2 (random first, then alternating) and S4,
+  even on misses. The loudest 10 ms of E1/E2 (101/226 ms in) peaks 150 ms
+  before contact. S4 (108 ms in) peaks at contact. Tune `swipe_effort_db` (−5),
+  `swipe_swing_db` (−3) and `swipe_effort_lead` on Ravager.
+  On successful swipes the server alternates two premixed hits per Ravager.
+  Each has I1 at onset and I3 or I4 at 65% amplitude 12 ms later, normalized
+  together to −25.3 dBFS RMS. Every Warrior hit by the same swipe gets the
+  same take. Misses leave the sequence unchanged.
   A retreat can still end the sequence after one swipe.
   Stop at 3.4 m centre to centre (`Combos → Stopping Distance`) and wait 0.25 s
   before the first swipe. The Ravager holds position if the player comes closer.
@@ -341,8 +380,17 @@ Stage 3 defaults are provisional. Tune the inherited inspector properties and th
   cancel the remaining swipes and try a jump regardless of the finisher roll. If blocked,
   out of range or on cooldown, finish recovery and resume pursuit. Completed multi-swipe
   combos have a 75% chance of chaining a ready jump in melee. Pause 1 s between sequences.
-- Each target acquisition starts `jump_aggro_delay` (2 s by default, 0 disables it).
-  Ravager can run and swipe immediately. All jumps, including finishers, wait for both
+- Ravager pain follows the confirmed steel clash by 65 ms. Each viewer
+  rolls 50% for L3 on light hits. Heavy hits alternate H1/H2 starting with
+  H1 and take priority over L3. Pain stops breaths and growls, leaves
+  attacks running and stops on death, including delayed cues. Tune
+  `light_pain_chance`, `pain_delay`, `pain_pitch_variation` (1.025) and
+  `pain_volume_db` under Pain. L3 is −26 dBFS RMS and H1/H2 are −24.
+- The Ravager and Husk both detect stationary players within 15 m.
+  The Ravager gets `jump_aggro_delay` (2 s by default, 0 disables it)
+  after the opening roar so it can pursue on foot. Direct retargets
+  still apply that delay immediately without replaying the roar.
+  All jumps, including finishers, wait for both
   the delay and any existing jump cooldown to expire.
 - Jump from 6 m away, or closer for a retreating target. The server locks aim at takeoff.
   It predicts 90% of movement directly away (`retreat_weight`) and 50% of sideways or
@@ -359,6 +407,13 @@ Stage 3 defaults are provisional. Tune the inherited inspector properties and th
   `jump_radius` so the player's whole capsule must clear it. The inner ring expands
   over the flight time, accounting for the faster descent. The warning stays put
   unless an obstruction changes the landing, and clears on impact or death.
+- Cataclysm (jump version 3) uses three mono 24 kHz mixes. `jump_flight`
+  follows the body with the bellow, armour, push-off and rushing air. The
+  descent rush is mixed for the default 2× descent and 1.35 s touchdown.
+  Death interrupts flight. `jump_landing` plays once at the confirmed fracture
+  point even on misses, with bass, cracks and debris. Tune `jump_flight_db`
+  and `jump_landing_db` under Jump sounds. Only confirmed Warrior hits add
+  `hit_jump` (crush with I4 13 ms later) and the existing heavy pain or death cue.
 - On touchdown, `RavagerLanding` bursts dust and cold stone chips around the
   server's impact point. Dark branching fractures fade after 1.35 s and vanish
   by 2.2 s. The Landing group sets fracture radius (2.15 m) and rock count (16)
@@ -368,6 +423,12 @@ Stage 3 defaults are provisional. Tune the inherited inspector properties and th
   dissolve starts. The body keeps settling as it crumbles over 1.4 s.
   The ash covers the prone mesh 2.1 m behind the feet, up to 1.2 m above the floor.
   Recheck these bounds if the model scale or Die clip changes. Wave spawning remains disabled.
+- Each viewer picks the first Ravager death at random, then alternates across
+  instances for the session. Fallen Beast pairs its cry and fall with whoosh 1,
+  Shattered Obsidian with whoosh 3. Death stops the existing vocals. The new
+  cry starts 70 ms into Die. The fall track starts at 705 ms with armour
+  movement, then body contacts at about 2.0 and 2.27 s and crumbling stone.
+  Tune `death_cry_db`, `death_fall_db` and inherited `dissolve_volume_db`.
 - Fissure emission is disabled for review. In Fissures, restore ember energy to 1.5
   and pulse energy to 3.5 for the previous glow with its 2.4 s heartbeat.
   Settings apply when Ravager spawns. The additive pass uses the orange paint
@@ -434,8 +495,8 @@ killing blow. The Ravager uses steel clashes, chosen by the server's heavy flag 
 300 kg·m/s (finishers, Ground Slam and Charge). The Temple Husk plays a gory impact
 per attack, from the Player.Impact the wound carries (protocol 37): `husk_slash`
 (combo slashes, −24 dBFS RMS), `husk_finisher` (combo finishers), `husk_special`
-(Ground Slam) and `husk_charge` (Charge), all −22 dBFS RMS. Other hits fall back to its light or heavy wet cut. A killing blow
-also layers `husk_kill` (1.2 s overkill burst, −21 dBFS RMS) at the
+(Ground Slam) and `husk_charge` (Charge), all −22 dBFS RMS. Other hits fall back to its light or heavy wet cut.
+For both enemy types, `EnemyBody` layers `husk_kill` (1.2 s overkill burst, −21 dBFS RMS) at the
 wound, on top of the hit's own impact and the death cry. Each viewer plays it at
 death: the killing wound arrives just before the health that kills, so no extra
 network message is needed. Misses play only the swing. Each contact

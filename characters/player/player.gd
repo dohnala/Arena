@@ -2,6 +2,7 @@ class_name Player
 extends CharacterBody3D
 ## A player: movement and dash rules. Its look and animation live in
 ## Pivot/PlayerModel, which only follows how the player moves.
+## Confirmed hits carry pain severity. The replicated death pose owns the last cry.
 ## Movement takes over primary attack travel until the next swing. Spins
 ## keep their authored turn without rotating the movement or roll direction.
 ## A ready roll wins simultaneous presses. Ground Slam cancels a swing,
@@ -25,6 +26,7 @@ extends CharacterBody3D
 
 ## Confirm contact once per swing or charge. Only the owner receives feedback.
 enum Impact { SLASH, FINISHER, CHARGE, DAMAGE, SLAM }
+enum Pain { NONE, SMALL, HEAVY }
 signal impact_confirmed(kind: Impact, direction: Vector3)
 
 ## Every Player is in this group.
@@ -359,16 +361,20 @@ func _die(already_dead: bool) -> void:
 ## Server: the reaction is visual only, with no knockback or input lock.
 ## `hit_sound`: the attack's own contact sound (EnemyAttack.hit_sound), sent
 ## by path with the blood so every viewer hears it at this Warrior.
-func take_damage(amount: float, blow := Vector3.ZERO, hit_sound: AudioStream = null) -> void:
+func take_damage(amount: float, blow := Vector3.ZERO, hit_sound: AudioStream = null,
+		heavy_reaction := false) -> void:
 	if is_dead or amount <= 0.0 or not multiplayer.is_server():
 		return
 	if not blow.is_zero_approx():
 		var sound_path := hit_sound.resource_path if hit_sound else ""
-		_rpc_blood(blow, sound_path)
+		var pain := Pain.HEAVY if heavy_reaction else Pain.SMALL
+		if amount >= health:
+			pain = Pain.NONE
+		_rpc_blood(blow, sound_path, pain)
 		if Network.is_online():
 			for viewer: Player in get_tree().get_nodes_in_group(GROUP):
 				if not viewer.is_local():
-					_rpc_blood.rpc_id(viewer.get_peer_id(), blow, sound_path)
+					_rpc_blood.rpc_id(viewer.get_peer_id(), blow, sound_path, pain)
 	_confirm_impact(Impact.DAMAGE, blow)
 	health -= amount
 
@@ -390,11 +396,13 @@ func _rpc_impact(kind: Impact, direction: Vector3) -> void:
 ## Anchor to the rendered chest, including prediction smoothing. Separate
 ## one-shots keep simultaneous hits from overwriting one another.
 @rpc("authority", "call_remote", "reliable")
-func _rpc_blood(blow: Vector3, sound_path: String) -> void:
+func _rpc_blood(blow: Vector3, sound_path: String, pain: Pain) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	if sound_path.begins_with("res://assets/audio/") and ResourceLoader.exists(sound_path):
 		_play_enemy_hit(load(sound_path))
+	if pain != Pain.NONE:
+		$Pivot/PlayerModel.queue_pain(pain)
 	if blood_drop_count == 0:
 		return
 	IchorSpray.burst_blood(self, pivot.global_position + Vector3.UP * 0.65, blow, blood_drop_count)

@@ -3,11 +3,16 @@ extends CharacterBody3D
 ## Shared humanoid enemy body. Each subclass owns its decisions, attack sequence
 ## and death presentation. Only the server moves, chooses targets and hits.
 ## Clients interpolate the body and follow its clip, including late joins.
+## Aggro clips share planted facing and a voice cue tied to rendered clip time.
+## The attack selects the Warrior's pain tier, even on a silent impact.
+## All targets of one strike receive the same contact take. Misses don't advance it.
 ## Confirmed wounds drive the flash and spatial contact sound. Each enemy
 ## supplies its own material response, independent of the Warrior's swing.
 ## A wound carries the Player.Impact that landed (protocol 37), so an enemy
 ## can sound each attack differently (the Husk does).
 ## Enemies can hold their pose or keep animating during the shared ash dissolve.
+## The last confirmed wound anchors the shared kill sound. The ash cue plays
+## once when the subclass starts its dissolve, independent of the death cry.
 ## Dead players remain network viewers but are excluded from aggro and strikes.
 ## Locked sector warnings count down independently of interpolated enemy poses.
 ## Strikes carry the attacking hand's travel for blood spray, never for movement.
@@ -33,6 +38,11 @@ const BLEND_MOVE := 0.3
 const BLEND_ACTION := 0.2
 ## Seconds to retain the body from the start of the dissolve, including drifting ash.
 const DEATH_TIME := 2.2
+const KILL_IMPACT := preload("res://assets/audio/warrior/husk_kill.wav")
+const DISSOLVE_SOUNDS: Array[AudioStream] = [
+	preload("res://assets/audio/temple_husk/dissolve_whoosh_1.wav"),
+	preload("res://assets/audio/temple_husk/dissolve_whoosh_3.wav"),
+]
 
 signal health_changed(health: float, max_health: float)
 signal died
@@ -79,6 +89,11 @@ signal died
 @export_range(0.0, 2.0, 0.05) var hit_flash_intensity := 1.0
 ## Gain for confirmed light and heavy contacts (dB).
 @export_range(-40.0, 6.0, 0.5, "suffix:dB") var impact_volume_db := 0.0
+## Gain for the shared whoosh as the body turns to ash (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var dissolve_volume_db := 0.0
+var _last_wound := 0.0
+var _kill_sound: AudioStream = KILL_IMPACT
+var _dissolve_sound: AudioStream
 @export_group("")
 
 ## Current health, 0..max_health. Set to max_health when the enemy spawns.
@@ -102,6 +117,7 @@ var is_dead := false
 var spawned := false
 ## The player it is after (server); null when idle.
 var target: Player = null
+var _last_contact: AudioStream
 @onready var _animation: AnimationPlayer = $Body/AnimationPlayer
 @onready var _skeleton: Skeleton3D = $Body/Armature/GeneralSkeleton
 @onready var _agent: NavigationAgent3D = $NavigationAgent3D
@@ -128,6 +144,12 @@ var _flash_remaining := 0.0
 var _flash_peak := 0.0
 var _library: StringName
 var _clips: Array[StringName]
+var _voice: AudioStreamPlayer3D
+var _aggro_takes: AudioStreamRandomizer
+var _aggro_clip: StringName
+var _aggro_time: float
+var _aggro_volume_db: float
+var _aggro_cued := false
 
 
 func _setup_body(library: StringName, clips: Array[StringName]) -> void:
@@ -175,6 +197,45 @@ func _process(delta: float) -> void:
 		var clip: int = shown[0]
 		if clip >= 0 and clip < _clips.size():
 			_follow_clip(_clips[clip], shown[3])
+	if _voice:
+		_update_aggro_voice()
+
+
+func _setup_aggro_voice(clip: StringName, samples: Array[AudioStream], gain_db: float, cue := 0.0) -> void:
+	_aggro_clip = _clip(clip)
+	_aggro_time = cue
+	_aggro_volume_db = gain_db
+	_voice = AudioStreamPlayer3D.new()
+	_voice.name = &"Voice"
+	_voice.position.y = height * 0.85
+	_voice.unit_size = 32.0
+	_voice.max_db = 0.0
+	add_child(_voice)
+	_aggro_takes = AudioStreamRandomizer.new()
+	_aggro_takes.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+	for sample in samples:
+		_aggro_takes.add_stream(-1, sample)
+
+
+func _update_aggro_voice() -> void:
+	if _animation.current_animation != _aggro_clip:
+		_aggro_cued = false
+		return
+	var elapsed := _animation.current_animation_position - _aggro_time
+	if _aggro_cued or elapsed < 0.0:
+		return
+	_aggro_cued = true
+	# Don't start mid-cry when joining or catching up after the cue.
+	if elapsed < 0.3:
+		_voice.stream = _aggro_takes
+		_voice.volume_db = _aggro_volume_db
+		_voice.play()
+
+
+func _face_during_aggro(delta: float) -> void:
+	_stand()
+	if target:
+		_face(_flat_to(target).normalized(), delta)
 
 
 func _follow_clip(clip: StringName, phase: float) -> void:
@@ -268,13 +329,21 @@ func players_in_reach(reach := -1.0, arc := -1.0) -> Array[Node3D]:
 func _strike(attack: EnemyAttack, local_swing := Vector3.ZERO, reach := -1.0, arc := -1.0) -> void:
 	if not multiplayer.is_server() or is_dead:
 		return
-	for player in players_in_reach(reach, arc):
+	var victims := players_in_reach(reach, arc)
+	if victims.is_empty():
+		return
+	var sound := attack.hit_sound
+	if attack.alternate_hit_sound:
+		if _last_contact == sound:
+			sound = attack.alternate_hit_sound
+		_last_contact = sound
+	for player in victims:
 		var blow := global_basis * local_swing
 		if blow.is_zero_approx():
 			blow = _flat_to(player)
 			if blow.is_zero_approx():
 				blow = -global_basis.z
-		player.take_damage(attack.roll_damage(), blow.normalized(), attack.hit_sound)
+		player.take_damage(attack.roll_damage(), blow.normalized(), sound, attack.heavy_reaction)
 
 
 ## Keep a target to the leash. Only reacquire when it leaves or disconnects.
@@ -443,18 +512,23 @@ func _present_wound(away: Vector3, level: float, heavy: bool, sweep: int, kind: 
 		# Simultaneous hits share one pulse, capped at the heavier hit.
 		_flash_peak = maxf(_flash_peak, hit_flash_intensity * (1.3 if heavy else 1.0))
 		_flash_remaining = hit_flash_duration
+	_last_wound = level
 	_show_wound(away, level, heavy, sweep, kind)
 
 
 ## One voice per wound so simultaneous attackers don't cut each other off.
 ## Called only from the rendered wound path, including lethal hits.
 func _play_impact(sound: AudioStream, level: float) -> void:
+	_play_one_shot(sound, Vector3.UP * level, impact_volume_db)
+
+
+func _play_one_shot(sound: AudioStream, at: Vector3, gain_db: float) -> void:
 	var voice := AudioStreamPlayer3D.new()
 	voice.stream = sound
-	voice.position.y = level
+	voice.position = at
 	voice.unit_size = 32.0  # Match the Warrior's swing at the camera distance.
 	voice.max_db = 0.0
-	voice.volume_db = impact_volume_db
+	voice.volume_db = gain_db
 	voice.finished.connect(voice.queue_free)
 	add_child(voice)
 	voice.play()
@@ -480,6 +554,8 @@ func _die() -> void:
 	died.emit()
 	$CollisionShape3D.set_deferred(&"disabled", true)
 	$HealthBar.hide()
+	if DisplayServer.get_name() != "headless":
+		_play_impact(_kill_sound, _last_wound if _last_wound > 0.0 else height * 0.55)
 	_play_death()
 
 
@@ -492,6 +568,9 @@ func _play_death() -> void:
 ## the ash and any remaining death animation before removing the body.
 func _dissolve_death(body_height: float, centre := Vector3.ZERO, spread := Vector2(0.25, 0.25)) -> void:
 	if DisplayServer.get_name() != "headless":
+		if not _dissolve_sound:
+			_dissolve_sound = DISSOLVE_SOUNDS.pick_random()
+		_play_one_shot(_dissolve_sound, Vector3.UP * height * 0.5, dissolve_volume_db)
 		var dissolve := BodyDissolve.new()
 		dissolve.ashen = true
 		dissolve.position = centre

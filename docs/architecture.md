@@ -82,7 +82,7 @@ AncientTemple
 ├─ Bottom       the dark rock mass under the floor
 ├─ Navigation   NavigationRegion3D using navigation_mesh.tres
 └─ Enemies
-   ├─ Single    one Ravager and one Temple Husk
+   ├─ Single    one Ravager for audio testing
    └─ Spawner   disabled for review, four Marker3D spawn points retained
 ```
 
@@ -107,6 +107,8 @@ The player's origin is 1 m above its feet. **Enemies stand on their origin.** Ke
 `EnemyBody` extends CharacterBody3D. Both the Ravager and Temple Husk own a capsule,
 NavigationAgent3D, HealthBar and Body with AnimationPlayer and Armature/GeneralSkeleton.
 They share target selection, movement, reach, health, death cleanup and snapshot transport.
+`EnemyBody` plays the kill layer at the last wound and the whoosh at dissolve
+start. Each enemy supplies its own death voice and can select a paired whoosh.
 Both use `EnemyBody._dissolve_death()` to start `BodyDissolve`. Both keep animating and
 start dissolving halfway through their death clip (the Husk's `die_forward` or `die_backward`). Cleanup waits for
 the remaining clip time or 2.2 s of ash, whichever is longer. The server owns

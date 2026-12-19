@@ -153,6 +153,42 @@ Phase 4C.4 used a headless server and two rendered clients with held primary
 input, one joining late. Both clients played exertions for both Warriors.
 Selections are local and can differ between clients. The server created no voices.
 
+Death sound selection is local to each viewer. A two-client test with a
+delayed join played different complete Ravager variations for the same kill,
+each with one kill layer and its matching dissolve. The server played none.
+Existing wound and health messages suffice.
+
+Ravager pain uses the existing confirmed wound severity. Pitch and light
+playback rolls are local. Two clients including a delayed join each played
+H1, H2, H1, H2 on four heavy hits. Headless created no pain player.
+
+Ravager jump audio follows the rendered clip, seeking into flight for a
+midair join. The reliable landed warning cues ground audio with the fractures.
+The existing Warrior blood event adds a crush per victim. A two-client test
+with a late join and simulated lag played two landings per viewer across a
+miss and a two-Warrior hit. The headless server played no audio.
+
+Ravager swipes reuse clip playback for effort and air, and the existing
+Warrior blood event for contact. The server chooses one mix per successful
+swipe. In a two-client test with a late join and simulated lag, both viewers
+played four swings and the same three hit choices for both Warriors. One
+deliberate miss produced no contact. No packet change was needed.
+
+Protocol 40 replaces the dedicated roar RPC with the appended `roar` clip in
+Ravager state updates. Each viewer follows the interpolated clip and skips
+the cue if first seen at least 0.3 clip seconds late, as for the Husk scream.
+
+Protocol 39 added reliable `Ravager._rpc_roar` for current viewers when the
+server transitions from no target to a target. A two-client test confirmed
+that a late joiner skipped the initial roar, a direct target switch stayed
+silent and both clients heard reacquisition. Headless creates no voice.
+
+Protocol 38 adds `Player.Pain` to reliable `Player._rpc_blood`. The server
+sends NONE on lethal hits. Only a fresh death pose triggers the death cry.
+Two rendered clients (one joining late with 100 ms simulated lag) each
+finished two heavy reactions and one death in a controlled damage test.
+The headless server created no reaction players.
+
 Protocol 37 adds the landing Player.Impact to `EnemyBody._rpc_wound`. A headless
 server and two rendered clients, the second late with 100 ms lag, played
 `husk_slash`, `husk_finisher`, `husk_special` and `husk_charge` for forced hits of

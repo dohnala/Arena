@@ -105,7 +105,9 @@ Adding a Mixamo clip:
 3. Add it to the build script's table (`build_sword_library.gd` or `build_husk_library.gd`) and run that script.
 4. Enter measured values in the script, not in the `.res`: wind-up cuts, hit times, strike ends, speeds.
 
-The eight local mutant FBXs in `enemies/animations/mixamo/mutant/` use the standard
+The game uses the built Ravager library. The tracked `Roar.fbx` imports as
+an AnimationLibrary using the same settings as `Die.fbx`.
+The nine local mutant FBXs in `enemies/animations/mixamo/mutant/` use the standard
 `characters/animations/mixamo_bone_map.tres`. After import, run
 `GODOT --headless --path . --script res://enemies/ravager/tools/build_ravager_library.gd`.
 Keep the full clips. The builder removes horizontal jump travel and subtracts the turn pivot
@@ -114,8 +116,9 @@ for descent timing. Run is in place with speed measured from both planted toes.
 
 Preview clips in `characters/animations/animation_preview.tscn`. Commands are in [godot-and-ziva.md](godot-and-ziva.md#tools).
 
-**Licence:** according to the project's notes, Mixamo clips are free in games but the raw files must not be redistributed.
-See the [open issue](status-and-roadmap.md#technical-debt-and-risks), and add no more raw files to the public repository without asking.
+**Repository policy.** The owner approves tracking and pushing raw Mixamo FBXs
+and their Godot import settings with Arena. See [AGENTS.md](../AGENTS.md)
+and the [licensing note](status-and-roadmap.md#technical-debt-and-risks).
 
 ## 2D images and effects
 

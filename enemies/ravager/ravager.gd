@@ -1,12 +1,20 @@
 class_name Ravager
 extends EnemyBody
 ## Confirmed wounds pair stone chips and sparks with steel clashes at the same hit height.
+## A delayed pain voice follows the same severity without changing the combat state.
+## On aggro, face the target and roar before pursuit. EnemyBody cues the rendered voice.
+## Breaths and growls share that voice during idle and pursuit. Rendered run
+## contacts trigger quiet stone steps and optional delayed armour movement.
+## Swipe effort and air movement follow the rendered clip even on a miss.
+## The server sends layered contact separately through the Warrior blood event.
+## Cataclysm follows the jump clip in flight. Its ground impact shares the
+## confirmed fracture cue, independent of how many Warriors the slam hits.
 ## A blocking temple guardian. The server chooses a starting hand and
 ## two or three swipes with equal odds. Overlap the returning step with the next swipe's
 ## opening stance. Every swing and recovery uses swipe_speed.
 ## Face the target before each swipe, then hold through recovery. EnemyBody sends the fixed
 ## sector immediately so remote countdowns avoid the animation interpolation delay.
-## A retreat can replace a follow-up swipe with a jump after the aggro delay.
+## The opening jump delay starts after the roar so pursuit begins on foot.
 ## Approach distance and combo cutoff are centre distances independent of swipe reach.
 ## A jump leads a retreat more than a sidestep and locks at takeoff.
 ## Warn players of the locked impact area until the slam hits or is cancelled.
@@ -18,14 +26,16 @@ extends EnemyBody
 ## Hits shed sparks and stone. Ground Slam cuts downwards, primary hits across.
 ## Swipe spray follows the active hand across the body. Jump spray is radial.
 ## Start the ash dissolve halfway through Die while the body settles.
+## Each viewer alternates complete Fallen Beast and Shattered Obsidian deaths
+## across Ravagers. The cry, collapse and shared whoosh use the same index.
 
-enum State { IDLE, RUN, TURN, SWIPE, JUMP, DEAD, ALIGN }
+enum State { IDLE, RUN, TURN, SWIPE, JUMP, DEAD, ALIGN, ROAR }
 const LIGHT_IMPACT := preload("res://assets/audio/warrior/ravager_light.wav")
 const HEAVY_IMPACT := preload("res://assets/audio/warrior/ravager_heavy.wav")
 
 const CLIPS: Array[StringName] = [
 	&"idle", &"run", &"turn_left_90", &"turn_right_90",
-	&"attack_swipe_left", &"attack_swipe_right", &"attack_jump", &"die",
+	&"attack_swipe_left", &"attack_swipe_right", &"attack_jump", &"die", &"roar",
 ]
 const TAKEOFF := 0.4 # Clip seconds, after the crouch.
 ## Wound sweep values ±1 are horizontal, 0 is a blunt hit.
@@ -34,6 +44,109 @@ const DOWNSTROKE := 2
 ## for nine frames, giving the foot time to settle before the new step.
 const SWIPE_BLEND_START := 62.0 / 30.0
 const STANCE_BLEND := 9.0 / 30.0
+
+@export_group("Voice")
+## Gain for the two Ancient Predator roars (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var roar_volume_db := 0.0
+## Playback multiplier for the 5.4 s Mixamo roar.
+@export_range(0.5, 3.0, 0.05) var roar_speed := 2.0
+## Clip seconds when the raised head thrusts forward.
+@export_range(0.0, 5.0, 0.05, "suffix:s") var roar_cue := 1.5
+## Idle breath gain relative to the aggro roar (dB).
+@export_range(-40.0, 0.0, 0.5, "suffix:dB") var breath_gain_db := -14.0
+## Warning growl gain relative to the aggro roar (dB).
+@export_range(-40.0, 0.0, 0.5, "suffix:dB") var growl_gain_db := -8.0
+## Seconds between idle breath starts, minimum and maximum.
+@export var breath_interval := Vector2(3.0, 5.0)
+## Seconds between idle growl starts, minimum and maximum.
+@export var growl_interval := Vector2(8.0, 15.0)
+## Running breath gain relative to the roar (dB).
+@export_range(-40.0, 0.0, 0.5, "suffix:dB") var run_breath_gain_db := -11.0
+## Seconds of running between breaths and between warning growls.
+@export var run_breath_interval := Vector2(2.0, 3.5)
+@export var run_growl_interval := Vector2(4.0, 8.0)
+var _breaths: AudioStreamRandomizer
+var _growls: AudioStreamRandomizer
+var _breath_left := 0.0
+var _growl_left := 0.0
+var _voice_clip: StringName
+var _run_voice_left := Vector2.ZERO
+var _engaged := false
+var _roar_pending := false
+
+@export_group("Pain")
+const LIGHT_PAIN := preload("res://assets/audio/ravager/pain_l3.wav")
+const HEAVY_PAIN: Array[AudioStream] = [
+	preload("res://assets/audio/ravager/pain_h1.wav"),
+	preload("res://assets/audio/ravager/pain_h2.wav"),
+]
+## Chance of a huff on light contact. Heavy wounds always get a voice.
+@export_range(0, 100, 1, "suffix:%") var light_pain_chance := 50
+## Delay from the steel clash to the vocal reaction (s).
+@export_range(0.0, 0.25, 0.005, "suffix:s") var pain_delay := 0.065
+## Pitch varies between 1/x and x for each reaction.
+@export_range(1.0, 1.2, 0.005) var pain_pitch_variation := 1.025
+## Gain on the approved light and heavy mixes (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var pain_volume_db := 0.0
+var _pain: AudioStreamPlayer3D
+var _next_heavy_pain := 0
+
+@export_group("Death sounds")
+## Gain for the final bellow (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var death_cry_db := 0.0
+## Gain for armour movement, body impacts and crumbling stone (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var death_fall_db := 0.0
+const DEATH_CRIES: Array[AudioStream] = [
+	preload("res://assets/audio/ravager/death_fallen_cry.wav"),
+	preload("res://assets/audio/ravager/death_shattered_cry.wav"),
+]
+const DEATH_FALLS: Array[AudioStream] = [
+	preload("res://assets/audio/ravager/death_fallen_fall.wav"),
+	preload("res://assets/audio/ravager/death_shattered_fall.wav"),
+]
+## The first armour shift starts at 705 ms. The two floor contacts follow
+## at 2.0 and 2.27 s, and the rubble continues through the dissolve.
+const CRY_AT := 0.070
+const FALL_AT := 0.705
+static var _last_death_take := -1
+var _death_take := -1
+var _death_time := 0.0
+
+@export_group("Footsteps")
+## Toe contacts in clip seconds. The 26-frame run loop plays at ground speed.
+@export var run_step_times := PackedFloat32Array([10.0 / 30.0, 23.0 / 30.0])
+## F1 is 9 dB louder than the Husk sample before gain.
+@export_range(-60.0, 0.0, 0.5, "suffix:dB") var run_step_volume_db := -25.0
+## Random pitch between 1/x and x per footfall.
+@export_range(1.0, 1.2, 0.005) var step_pitch_variation := 1.025
+## M1 gain and chance per planted foot.
+@export_range(-60.0, 0.0, 0.5, "suffix:dB") var armour_volume_db := -32.0
+@export_range(0, 100, 1, "suffix:%") var armour_chance := 60
+## Plate movement follows contact by this many seconds.
+@export var armour_delay := Vector2(0.035, 0.080)
+var _step: AudioStreamPlayer3D
+var _armour: AudioStreamPlayer3D
+var _run_phase := -1.0
+var _armour_left := -1.0
+
+@export_group("Swipe sounds")
+## Gain for E1 and E2 (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var swipe_effort_db := -5.0
+## Gain for the S4 air sweep (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var swipe_swing_db := -3.0
+## Real seconds from the voice peak to contact.
+@export_range(0.0, 0.4, 0.005, "suffix:s") var swipe_effort_lead := 0.15
+const EFFORTS: Array[AudioStream] = [
+	preload("res://assets/audio/ravager/effort_e1.wav"),
+	preload("res://assets/audio/ravager/effort_e2.wav"),
+]
+## Centre of the loudest 10 ms in each recording, in seconds.
+const EFFORT_PEAKS := [0.101, 0.226]
+const SWING_PEAK := 0.108
+var _swing: AudioStreamPlayer3D
+var _effort_index := -1
+var _effort_at := -1.0
+var _swing_at := -1.0
 
 @export_group("Combos")
 ## Two clips in left, right order. Cooldown is the pause after a whole combo.
@@ -53,7 +166,7 @@ const STANCE_BLEND := 9.0 / 30.0
 ## Clip seconds of follow-through before a jump finisher.
 @export_range(0.1, 1.2, 0.05, "suffix:s") var chain_delay := 0.35
 @export_group("Leap")
-## Seconds after acquiring a target before any jump can start, including finishers.
+## Seconds after the opening roar or a direct retarget before any jump, including finishers.
 @export_range(0.0, 15.0, 0.1, "or_greater", "suffix:s") var jump_aggro_delay := 2.0
 ## Minimum target distance for a normal gap closer. Retreats and finishers can start closer.
 @export_range(1, 20, 0.5, "suffix:m") var jump_min_range := 6.0
@@ -88,6 +201,15 @@ const STANCE_BLEND := 9.0 / 30.0
 ## Counts for a heavy strike. Light hits shed about half as much.
 @export_range(0, 80) var spark_count := 32
 @export_range(0, 20) var chip_count := 10
+@export_group("Jump sounds")
+## Gain for the bellow, push-off and rushing air (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var jump_flight_db := 0.0
+## Gain for the ground slam, fractures and stone debris (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var jump_landing_db := 0.0
+var _jump_flight: AudioStreamPlayer3D
+var _jump_ground: AudioStreamPlayer3D
+var _jump_audio_pending := false
+
 @export_group("Landing")
 ## Visual fracture radius in metres, independent of the damage radius.
 @export_range(0.5, 3.0, 0.1, "suffix:m") var fracture_radius := 2.15
@@ -119,6 +241,26 @@ var _cuts: MoltenCuts
 func _ready() -> void:
 	_setup_body(&"ravager", CLIPS)
 	if DisplayServer.get_name() != "headless":
+		_setup_aggro_voice(&"roar", [
+			preload("res://assets/audio/ravager/roar_a1.wav"),
+			preload("res://assets/audio/ravager/roar_a2.wav"),
+		], roar_volume_db, roar_cue)
+		_breaths = _idle_pool([
+			preload("res://assets/audio/ravager/breath_b2.wav"),
+			preload("res://assets/audio/ravager/breath_b3.wav"),
+			preload("res://assets/audio/ravager/breath_b4.wav"),
+		])
+		_growls = _idle_pool([
+			preload("res://assets/audio/ravager/growl_g1.wav"),
+			preload("res://assets/audio/ravager/growl_g2.wav"),
+		])
+		_pain = _movement_player(&"Pain", LIGHT_PAIN, height * 0.85)
+		_step = _movement_player(&"StoneStep", preload("res://assets/audio/ravager/step_f1.wav"), 0.1)
+		_armour = _movement_player(&"Armour", preload("res://assets/audio/ravager/armour_m1.wav"), height * 0.6)
+		_swing = _movement_player(&"SwipeAir", preload("res://assets/audio/ravager/swing_s4.wav"), height * 0.6)
+		_jump_flight = _movement_player(&"JumpFlight", preload("res://assets/audio/ravager/jump_flight.wav"), height * 0.6)
+		_jump_ground = _movement_player(&"JumpGround", preload("res://assets/audio/ravager/jump_landing.wav"), 0.0)
+		_jump_ground.top_level = true
 		_setup_fissures()
 		_landing = RavagerLanding.new()
 		add_child(_landing)
@@ -126,6 +268,106 @@ func _ready() -> void:
 	_animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
 	_animation.animation_finished.connect(_finished)
 	_play(&"idle", 0.0)
+
+
+func _idle_pool(samples: Array[AudioStream]) -> AudioStreamRandomizer:
+	var pool := AudioStreamRandomizer.new()
+	pool.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+	for sample in samples:
+		pool.add_stream(-1, sample)
+	return pool
+
+
+func _movement_player(label: StringName, sample: AudioStream, elevation: float) -> AudioStreamPlayer3D:
+	var player := AudioStreamPlayer3D.new()
+	player.name = label
+	player.stream = sample
+	player.unit_size = 32.0
+	player.max_db = 0.0
+	player.position.y = elevation
+	add_child(player)
+	return player
+
+
+func _update_run_steps(delta: float) -> void:
+	if _armour_left >= 0.0:
+		_armour_left -= delta
+		if _armour_left < 0.0:
+			_armour.volume_db = armour_volume_db + randf_range(-0.6, 0.6)
+			_armour.play()
+	var phase := _animation.current_animation_position
+	var previous := _run_phase
+	_run_phase = phase
+	if previous < 0.0:
+		return
+	var length := _animation.current_animation_length
+	var elapsed := fposmod(phase - previous, length)
+	# Ignore seeks during network catch-up, including backwards corrections.
+	if elapsed <= 0.0 or elapsed >= 0.25:
+		return
+	for contact in run_step_times:
+		if fposmod(phase - contact, length) < elapsed:
+			_step.pitch_scale = randf_range(1.0 / step_pitch_variation, step_pitch_variation)
+			_step.volume_db = run_step_volume_db + randf_range(-0.6, 0.6)
+			_step.play()
+			if randi_range(1, 100) <= armour_chance:
+				_armour_left = randf_range(armour_delay.x, armour_delay.y)
+			return
+
+
+func _process(delta: float) -> void:
+	super(delta)
+	if not _voice or is_dead:
+		return
+	var clip := _animation.current_animation
+	if _jump_audio_pending:
+		_jump_audio_pending = false
+		_start_jump_audio()
+	if _effort_at >= 0.0 or _swing_at >= 0.0:
+		_update_swipe_audio()
+	var running := clip == &"ravager/run"
+	if running:
+		_update_run_steps(delta)
+	else:
+		_run_phase = -1.0
+		_armour_left = -1.0
+	if not running and clip != &"ravager/idle":
+		if not _voice_clip.is_empty() and (_voice.stream == _breaths or _voice.stream == _growls):
+			_voice.stop()
+		_voice_clip = &""
+		return
+	var breaths := run_breath_interval if running else breath_interval
+	var growls := run_growl_interval if running else growl_interval
+	if _voice_clip != clip:
+		_voice_clip = clip
+		_breath_left = randf_range(breaths.x, breaths.y)
+		_growl_left = randf_range(growls.x, growls.y)
+		# Short pursuits separated by swipes still build up to a growl.
+		if running and _run_voice_left != Vector2.ZERO:
+			_breath_left = _run_voice_left.x
+			_growl_left = _run_voice_left.y
+	_breath_left -= delta
+	_growl_left -= delta
+	_update_movement_voice(breaths, growls, running)
+	if running:
+		_run_voice_left = Vector2(_breath_left, _growl_left)
+
+
+func _update_movement_voice(breaths: Vector2, growls: Vector2, running: bool) -> void:
+	# A due cue waits for the current one to finish. Growls win ties.
+	if _voice.playing or _pain.playing:
+		return
+	if _growl_left <= 0.0:
+		_growl_left = randf_range(growls.x, growls.y)
+		_voice.stream = _growls
+		_voice.volume_db = roar_volume_db + growl_gain_db
+	elif _breath_left <= 0.0:
+		_breath_left = randf_range(breaths.x, breaths.y)
+		_voice.stream = _breaths
+		_voice.volume_db = roar_volume_db + (run_breath_gain_db if running else breath_gain_db)
+	else:
+		return
+	_voice.play()
 
 
 func _setup_fissures() -> void:
@@ -170,6 +412,8 @@ func _set_hit_flash(strength: float) -> void:
 
 func _show_wound(away: Vector3, level: float, heavy: bool, sweep: int, _kind := -1) -> void:
 	_play_impact(HEAVY_IMPACT if heavy else LIGHT_IMPACT, level)
+	if not is_dead and (heavy or randi_range(1, 100) <= light_pain_chance):
+		get_tree().create_timer(pain_delay).timeout.connect(_play_pain.bind(heavy))
 	if not _cuts:
 		return
 	var normal := -away
@@ -182,6 +426,22 @@ func _show_wound(away: Vector3, level: float, heavy: bool, sweep: int, _kind := 
 	# The slam still throws chips outwards from the impact centre.
 	var scatter := normal if sweep == DOWNSTROKE else normal + along
 	burst.launch(at + normal * radius * 0.8, scatter, global_position.y, heavy, spark_count, chip_count)
+
+
+func _play_pain(heavy: bool) -> void:
+	# Health can reach zero while this cue waits behind the impact.
+	if is_dead or (not heavy and _pain.playing and _pain.stream != LIGHT_PAIN):
+		return
+	if _voice.stream == _breaths or _voice.stream == _growls:
+		_voice.stop()
+	if heavy:
+		_pain.stream = HEAVY_PAIN[_next_heavy_pain]
+		_next_heavy_pain = 1 - _next_heavy_pain
+	else:
+		_pain.stream = LIGHT_PAIN
+	_pain.pitch_scale = randf_range(1.0 / pain_pitch_variation, pain_pitch_variation)
+	_pain.volume_db = pain_volume_db
+	_pain.play()
 
 
 func blocks_movement() -> bool:
@@ -197,8 +457,28 @@ func _follow_clip(clip: StringName, phase: float) -> void:
 	_set_airborne(flying)
 	# The reliable impact can arrive before the interpolated jump touches down.
 	if not flying and _pending_landing.is_finite():
-		_landing.burst(_pending_landing, fracture_radius, landing_rocks)
+		_show_landing(_pending_landing)
 		_pending_landing = Vector3.INF
+
+
+## Wait for the client's initial animation seek. Join an active flight at
+## its real elapsed time, without replaying takeoff during recovery.
+func _start_jump_audio() -> void:
+	var phase := _animation.current_animation_position
+	var anim := _animation.get_animation(_clip(jump.clips[0]))
+	var apex: float = anim.get_meta(&"apex")
+	if phase >= float(anim.get_meta(&"hit_time")):
+		return
+	var elapsed := minf(phase, apex) + maxf(0.0, phase - apex) / descent_speed
+	_jump_flight.volume_db = jump_flight_db
+	_jump_flight.play(elapsed)
+
+
+func _show_landing(at: Vector3) -> void:
+	_landing.burst(at, fracture_radius, landing_rocks)
+	_jump_ground.global_position = at
+	_jump_ground.volume_db = jump_landing_db
+	_jump_ground.play()
 
 
 func _set_airborne(flying: bool) -> void:
@@ -244,6 +524,8 @@ func _physics_process(delta: float) -> void:
 		_clear_landing_exceptions()
 	if is_dead:
 		# Both server and clients follow their own Die playback.
+		if _death_take >= 0:
+			_update_death_sounds(_animation.current_animation_position)
 		if not _dissolving and _animation.current_animation_position >= _action.length * 0.5:
 			_dissolving = true
 			_dissolve_death(1.2, Vector3(0, 0, 2.1), Vector2(1.65, 1.5))
@@ -254,6 +536,8 @@ func _physics_process(delta: float) -> void:
 	_jump_left = maxf(0.0, _jump_left - delta)
 	_update_target()
 	match state:
+		State.ROAR:
+			_face_during_aggro(delta)
 		State.SWIPE:
 			_update_swipe()
 		State.ALIGN:
@@ -276,12 +560,26 @@ func _physics_process(delta: float) -> void:
 
 
 func _target_changed() -> void:
-	if target:
-		# Reacquiring a player must never shorten an existing jump cooldown.
-		_jump_left = maxf(_jump_left, jump_aggro_delay)
+	if not target:
+		_engaged = false
+		_roar_pending = false
+		return
+	# Reacquiring a player must never shorten an existing jump cooldown.
+	_jump_left = maxf(_jump_left, jump_aggro_delay)
+	# Switching directly to another Warrior continues the same encounter.
+	if _engaged:
+		return
+	_engaged = true
+	# Finish committed movement before planting for a new encounter.
+	_roar_pending = state != State.ROAR
 
 
 func _pursue(delta: float) -> void:
+	if _roar_pending and target:
+		_roar_pending = false
+		_begin(State.ROAR, &"roar", roar_speed)
+		_face_during_aggro(delta)
+		return
 	if not target:
 		_stand()
 		_idle()
@@ -335,9 +633,36 @@ func _begin(next: State, clip: StringName, speed: float) -> void:
 
 ## Both the server and remote playback enter clips here.
 func _start_clip(clip: StringName, blend: float) -> void:
+	_jump_audio_pending = clip == jump.clips[0] and _jump_flight != null
+	_effort_at = -1.0
+	_swing_at = -1.0
+	if _swing and clip in swipe.clips:
+		if _effort_index < 0:
+			_effort_index = randi_range(0, 1)
+		var hit: float = _animation.get_animation(_clip(clip)).get_meta(&"hit_time")
+		var speed := _animation.speed_scale
+		_effort_at = hit - (swipe_effort_lead + EFFORT_PEAKS[_effort_index]) * speed
+		_swing_at = hit - SWING_PEAK * speed
 	if clip in swipe.clips and _animation.assigned_animation.get_slice("/", 1) in swipe.clips:
 		blend = STANCE_BLEND
 	super(clip, blend)
+
+
+## Consume each cue once, even if a client seeks backwards. Skip stale cues on a late join.
+func _update_swipe_audio() -> void:
+	var time := _animation.current_animation_position
+	if _effort_at >= 0.0 and time >= _effort_at:
+		if time - _effort_at < 0.25:
+			_voice.stream = EFFORTS[_effort_index]
+			_voice.volume_db = swipe_effort_db
+			_voice.play()
+			_effort_index = 1 - _effort_index
+		_effort_at = -1.0
+	if _swing_at >= 0.0 and time >= _swing_at:
+		if time - _swing_at < 0.25:
+			_swing.volume_db = swipe_swing_db
+			_swing.play()
+		_swing_at = -1.0
 
 
 func _idle() -> void:
@@ -525,7 +850,7 @@ func _end_warning(landed := false) -> void:
 	if _warning:
 		_warning.cancel()
 		if landed:
-			_landing.burst(global_position, fracture_radius, landing_rocks)
+			_show_landing(global_position)
 	if multiplayer.is_server() and Network.is_online():
 		for peer in _audience():
 			if peer in _warned_peers:
@@ -537,6 +862,9 @@ func _finished(_clip_name: StringName) -> void:
 	if is_dead or not multiplayer.is_server():
 		return
 	match state:
+		State.ROAR:
+			if target:
+				_jump_left = maxf(_jump_left, jump_aggro_delay)
 		State.TURN:
 			rotation.y = _turn_start + float(_action.get_meta(&"turn_angle"))
 		State.SWIPE, State.JUMP:
@@ -553,6 +881,24 @@ func _finish_combo() -> void:
 
 
 func _play_death() -> void:
+	if _voice:
+		_voice.stop()
+		_pain.stop()
+		_swing.stop()
+		_jump_flight.stop()
+		_death_take = randi_range(0, 1) if _last_death_take < 0 else 1 - _last_death_take
+		_last_death_take = _death_take
+		_dissolve_sound = DISSOLVE_SOUNDS[_death_take]
 	_end_swipe_warning()
 	_end_warning()
 	_begin(State.DEAD, &"die", 1.0)
+
+
+func _update_death_sounds(time: float) -> void:
+	if _death_time < CRY_AT and time >= CRY_AT:
+		_voice.stream = DEATH_CRIES[_death_take]
+		_voice.volume_db = death_cry_db
+		_voice.play()
+	if _death_time < FALL_AT and time >= FALL_AT:
+		_play_one_shot(DEATH_FALLS[_death_take], Vector3(0, 0.6, 2.1), death_fall_db)
+	_death_time = time

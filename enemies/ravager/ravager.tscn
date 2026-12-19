@@ -5,11 +5,16 @@
 [ext_resource type="Script" uid="uid://budbru6grqa63" path="res://enemies/ravager/ravager.gd" id="3_ai"]
 [ext_resource type="Script" uid="uid://0lkoynlldbhb" path="res://enemies/enemy_attack.gd" id="4_attack"]
 [ext_resource type="PackedScene" path="res://ui/enemy_health_bar/enemy_health_bar.tscn" id="5_bar"]
+[ext_resource type="AudioStream" path="res://assets/audio/ravager/hit_i1_i3.wav" id="6_contact"]
+[ext_resource type="AudioStream" path="res://assets/audio/ravager/hit_i1_i4.wav" id="7_contact"]
+[ext_resource type="AudioStream" path="res://assets/audio/ravager/hit_jump.wav" id="8_crush"]
 
 [sub_resource type="Resource" id="Resource_swipe"]
 resource_name = "Swipe"
 script = ExtResource("4_attack")
 clips = Array[StringName]([&"attack_swipe_left", &"attack_swipe_right"])
+hit_sound = ExtResource("6_contact")
+alternate_hit_sound = ExtResource("7_contact")
 damage_min = 3
 damage_max = 5
 cooldown = 1.0
@@ -18,6 +23,8 @@ cooldown = 1.0
 resource_name = "Jump"
 script = ExtResource("4_attack")
 clips = Array[StringName]([&"attack_jump"])
+hit_sound = ExtResource("8_crush")
+heavy_reaction = true
 damage_min = 6
 damage_max = 9
 cooldown = 4.0

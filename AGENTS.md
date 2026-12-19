@@ -34,6 +34,7 @@ in `docs/` whatever the next agent needs.
 10. **Keep secrets out.** Never print, commit or document the contents of `network_local.cfg`, keys, tokens or the owner's personal details.
 11. **Ask before downloading files**, adding plugins or spending paid credits.
 12. **Don't edit `addons/`.**
+13. The owner approves including Arena's raw Mixamo FBX sources and their Godot import settings in this repository. No separate asset confirmation is needed for an authorized commit or push. Rule 1 still applies.
 
 ## Ask before redesigning
 

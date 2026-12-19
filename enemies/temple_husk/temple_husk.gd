@@ -1,9 +1,9 @@
 class_name TempleHusk
 extends EnemyBody
 ## Confirmed wounds pair ichor with wet cuts at the same hit height.
-## One voice per husk follows the rendered clip: a scream (A3 or B3, no
-## repeats) as the scream clip starts, occasional groans in idle clips, and a
-## death cry that cuts anything else. Viewers choose locally; the server is silent.
+## EnemyBody cues A3 or B3 without repeats at the start of the rendered scream.
+## Idle groans and the interrupting death cry use the same voice on each viewer.
+## EnemyBody plays the shared kill and dissolve layers with Husk variation.
 ## Each attack layers a subtle effort (same mouth) and an arm swing that peaks
 ## on the clip's hit_time, misses included. The hit on the Warrior is its
 ## EnemyAttack.hit_sound, played by Player on the confirmed blood event.
@@ -92,9 +92,6 @@ const FINISHER_IMPACT := preload("res://assets/audio/warrior/husk_finisher.wav")
 const SLAM_IMPACT := preload("res://assets/audio/warrior/husk_special.wav")
 const CHARGE_IMPACT := preload("res://assets/audio/warrior/husk_charge.wav")
 const LIGHT_IMPACT := preload("res://assets/audio/warrior/husk_light.wav")
-## Layered on top of the killing blow's own impact (and the death cry): a
-## big, gory overkill burst at the wound, so a kill stands out.
-const KILL_IMPACT := preload("res://assets/audio/warrior/husk_kill.wav")
 const HEAVY_IMPACT := preload("res://assets/audio/warrior/husk_heavy.wav")
 ## Approved Round 1 voice takes (ElevenLabs), 24 kHz mono.
 const SCREAM_SAMPLES: Array[AudioStream] = [
@@ -103,9 +100,6 @@ const SCREAM_SAMPLES: Array[AudioStream] = [
 ]
 const IDLE_GROAN := preload("res://assets/audio/temple_husk/idle_groan_2.wav")
 const DEATH_CRY := preload("res://assets/audio/temple_husk/death_cry_3.wav")
-## A viewer who first sees the scream later than this (s of clip time, e.g.
-## a late join) stays silent rather than starting the voice mid-shriek.
-const SCREAM_LATE := 0.3
 ## Attack layers, light (one-hand claws) and heavy (two-hand overhand).
 const EFFORT_LIGHT := preload("res://assets/audio/temple_husk/effort_light_2.wav")
 const EFFORT_HEAVY := preload("res://assets/audio/temple_husk/effort_heavy_1.wav")
@@ -127,13 +121,6 @@ const PAIN_HEAVY: Array[AudioStream] = [
 ## stagger (the server restarts hit_small on a repeat hit).
 const PAIN_LATE := 0.3
 const PAIN_RESTART := 0.2
-## The ash crumble, halfway through the death fall: two dark whooshes, random
-## without repeats, trimmed to start at once (each about 1.9 s, inside the
-## body's DEATH_TIME).
-const DISSOLVE_SOUNDS: Array[AudioStream] = [
-	preload("res://assets/audio/temple_husk/dissolve_whoosh_1.wav"),
-	preload("res://assets/audio/temple_husk/dissolve_whoosh_3.wav"),
-]
 ## Death falls (clips keep their hips travel: about 1.6 m on the husk).
 const DIE_FORWARD := &"die_forward"
 const DIE_BACKWARD := &"die_backward"
@@ -231,8 +218,6 @@ const EMERGE_TIME := 1.4
 ## this range). Each husk starts at a random point, so a group doesn't groan
 ## together.
 @export var idle_groan_interval := Vector2(7.0, 15.0)
-## Gain for the dissolve whoosh at death (dB).
-@export_range(-40.0, 6.0, 0.5, "suffix:dB") var dissolve_volume_db := 0.0
 ## Gain for the stagger pain grunts (dB).
 @export_range(-40.0, 6.0, 0.5, "suffix:dB") var pain_volume_db := 0.0
 @export_group("Attack sounds")
@@ -280,12 +265,9 @@ var _shown_tint := EnemyDebug.Tint.NONE
 ## Sprays ichor out of its wounds; null on a headless server.
 var _ichor: IchorSpray
 var _skin: BaseMaterial3D = null
-## One mouth: a new line (death above all) cuts the previous one. Null on a
-## headless server.
-var _voice: AudioStreamPlayer3D
-var _screams: AudioStreamRandomizer
+## Idle groan with local pitch and volume variation.
 var _groan: AudioStreamRandomizer
-## The clip last seen on this machine, to catch the scream as it starts.
+## The clip last seen on this machine, to detect pain and attack starts.
 var _shown_clip := &""
 ## Playback position of _shown_clip on the previous frame (s of clip time).
 var _shown_time := 0.0
@@ -297,11 +279,8 @@ var _step: AudioStreamPlayer3D
 var _steps: AudioStreamRandomizer
 var _death_cry: AudioStreamRandomizer
 var _pains: Array[AudioStreamRandomizer] = []
-var _dissolve: AudioStreamPlayer3D
 ## Which way the last hit pushed it (world, flat): picks the death fall.
 var _last_away := Vector3.ZERO
-## Height (m) of the last wound: where the killing-blow layer plays.
-var _last_wound := 0.0
 var _dissolving := false
 ## The per-attack impacts (rendered machines; see SLASH_IMPACT).
 var _impacts: Array[AudioStreamRandomizer] = []
@@ -451,9 +430,7 @@ func _think(delta: float) -> void:
 			_update_attack()
 			return
 		State.SCREAM:
-			_stand()
-			if target:
-				_face(_flat_to(target).normalized(), delta)
+			_face_during_aggro(delta)
 			return
 		State.STAGGER:
 			_stand()
@@ -635,9 +612,6 @@ func _play_death() -> void:
 		mesh.material_overlay = null
 	if _voice:
 		_say(_death_cry)
-		# The killing wound arrived just before the health that kills it
-		# (same reliable channel), so this lands with that hit's impact.
-		_play_impact(_varied(KILL_IMPACT, impact_pitch_variation), _last_wound if _last_wound > 0.0 else height * 0.55)
 	_animation.speed_scale = 1.0
 	# Away from the blow: pushed back (a hit from the front, or no direction)
 	# falls backward, pushed forward falls forward.
@@ -651,9 +625,6 @@ func _start_dissolve() -> void:
 	_dissolving = true
 	var forward := String(_animation.current_animation).ends_with(String(DIE_FORWARD))
 	_dissolve_death(DEATH_BURN_HEIGHT, Vector3(0, 0, -DEATH_ASH_OFFSET if forward else DEATH_ASH_OFFSET), DEATH_ASH_SPREAD)
-	if _dissolve:
-		_dissolve.volume_db = dissolve_volume_db
-		_dissolve.play()
 
 
 ## Spawned: hidden while its rift burns for emerge_after s, then forms from
@@ -699,7 +670,6 @@ func _set_hit_flash(strength: float) -> void:
 
 func _show_wound(away: Vector3, wound: float, heavy: bool, _sweep: int, kind := -1) -> void:
 	_last_away = away
-	_last_wound = wound
 	if _impacts.is_empty():
 		for sample: AudioStream in [SLASH_IMPACT, FINISHER_IMPACT, SLAM_IMPACT, CHARGE_IMPACT]:
 			_impacts.append(_varied(sample, impact_pitch_variation))
@@ -717,18 +687,9 @@ func _show_wound(away: Vector3, wound: float, heavy: bool, _sweep: int, kind := 
 #region Voice (rendered machines only)
 
 func _setup_voice() -> void:
-	_voice = AudioStreamPlayer3D.new()
-	_voice.name = &"Voice"
-	_voice.position.y = height * 0.85  # About mouth height.
-	_voice.unit_size = 32.0  # Match the Warrior's sounds at the camera distance.
-	_voice.max_db = 0.0
-	add_child(_voice)
-	_screams = AudioStreamRandomizer.new()
-	_screams.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
-	for sample in SCREAM_SAMPLES:
-		_screams.add_stream(-1, sample)
-	_screams.random_pitch = pitch_variation
-	_screams.random_volume_offset_db = volume_variation_db
+	_setup_aggro_voice(SCREAM, SCREAM_SAMPLES, voice_volume_db)
+	_aggro_takes.random_pitch = pitch_variation
+	_aggro_takes.random_volume_offset_db = volume_variation_db
 	_death_cry = _varied(DEATH_CRY)
 	# Index 0 light, 1 heavy, like the attack layers.
 	for takes: Array[AudioStream] in [PAIN_LIGHT, PAIN_HEAVY]:
@@ -763,19 +724,8 @@ func _setup_voice() -> void:
 	_step.max_db = 0.0
 	add_child(_step)
 	_steps = _varied(STEP)
-	_dissolve = AudioStreamPlayer3D.new()
-	_dissolve.name = &"Dissolve"
-	_dissolve.position.y = height * 0.5
-	_dissolve.unit_size = 32.0
-	_dissolve.max_db = 0.0
-	var whooshes := AudioStreamRandomizer.new()
-	whooshes.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
-	for sample in DISSOLVE_SOUNDS:
-		whooshes.add_stream(-1, sample)
-	whooshes.random_pitch = pitch_variation
-	whooshes.random_volume_offset_db = volume_variation_db
-	_dissolve.stream = whooshes
-	add_child(_dissolve)
+	_kill_sound = _varied(KILL_IMPACT, impact_pitch_variation)
+	_dissolve_sound = _varied(DISSOLVE_SOUNDS.pick_random())
 
 
 func _varied(sample: AudioStream, pitch := -1.0) -> AudioStreamRandomizer:
@@ -797,8 +747,6 @@ func _update_voice(delta: float) -> void:
 	if clip != _shown_clip:
 		_shown_clip = clip
 		_shown_time = time
-		if clip == SCREAM and time < SCREAM_LATE:
-			_say(_screams)
 	if clip in ATTACK_CLIPS and time - _shown_time >= 0.0 and time - _shown_time < MAX_CLIP_STEP:
 		_update_attack_sounds(clip, _shown_time, time)
 	elif clip == WALK or clip == RUN:
