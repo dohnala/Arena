@@ -13,7 +13,7 @@ Implemented: client plus dedicated server, up to 3 players. There is no listen s
 | Damage rolls and hits | Server only | Changed health |
 | Enemy AI, movement, attacks | Server only | `_rpc_state`, 20 per second, unreliable |
 | Enemy health and death | Server | `_rpc_set_health`, reliable; on joining, `_rpc_placed_enemies` and `_rpc_restore_health` |
-| Wound effects | Server | `EnemyBody._rpc_wound`, reliable |
+| Wound effects and contact audio | Server | `EnemyBody._rpc_wound`, reliable. Each viewer selects the enemy's light or heavy sample locally. |
 | Warrior blood | Server | Protocol 26 adds reliable `Player._rpc_blood` with the world-space direction of each confirmed hit. Current arena viewers draw the spray locally. Late joiners skip past sprays. |
 | Which enemies spawn, where | Server | `MultiplayerSpawner` inside `EnemySpawner` |
 | Lobby membership | Server (`LobbyServer`) | Reliable RPCs on `/root/Network/Lobby` |
@@ -44,6 +44,12 @@ and a `SteamLobbyService` without changing game code. Neither exists yet.
 | `INTERPOLATED` | Other clients | Shows snapshots 6 ticks in the past, blended |
 
 A snapshot is `[server tick, last input used] + Player.get_sim_state()`.
+Protocol 35 adds an unreliable, authority-only Player RPC for cosmetic impact
+feedback. The server sends the kind and world direction to the affected owner
+once per swing or charge on first contact, and to the victim on damage.
+Loss skips the cue. Ground Slam uses the local model's landing effects instead.
+No prediction or snapshot fields changed.
+
 Protocol 34 adds primary held (bit 4) alongside primary pressed (bit 1). Replay the
 held value and aim from each input. Never carry a dropped hold into a newer release.
 Missing frames suppress automatic continuation until fresh input arrives.
@@ -126,6 +132,34 @@ Spawned objects use a visibility filter so nothing is sent to a client whose are
 - Release exports use the address in `network_local.cfg`. That file is git-ignored: **never print, commit or document its contents.**
 
 ## Testing
+
+Phase 4C.7 used a headless server and two rendered clients. The second joined
+late with 100 ms simulated lag. Each Warrior performed two Ground Slams.
+Each client completed four flights, four G1–G3 pool exertions and four landings.
+Each client selects takes locally, with separate repeat history per Warrior.
+The server created no Ground Slam audio players.
+
+Phase 4C.6 reads existing Charge distance and cooldown (state 22 and 23)
+alongside the interpolated charging flag. A cooldown reset catches a Charge
+that stops between samples. No wire fields changed. In a two-client test
+with a late join and 100 ms simulated lag, each client played four rushes,
+four exertions and two blocked stops. The dedicated server created no audio.
+
+Phase 4C.5 used a headless server and two rendered clients. The second joined
+late with 100 ms simulated lag. Each Warrior rolled three times. Both clients
+completed three movement sounds per Warrior. The server created no roll players.
+
+Phase 4C.4 used a headless server and two rendered clients with held primary
+input, one joining late. Both clients played exertions for both Warriors.
+Selections are local and can differ between clients. The server created no voices.
+
+Phase 4C.3 used a headless server and two rendered clients. One light Husk hit
+preceded the second join. Both clients then played light and heavy contacts on
+each enemy. Five and four voices completed respectively, zero on the server.
+
+Phase 4A used a dedicated server and two headless clients, the second joining late.
+Each slash, spin and charge hit both enemies in a controlled test. The attacker
+received one cue per attack and the other client received only its own damage cue.
 
 Phase 3B, protocol 34, used a local dedicated server and three staggered headless
 clients with 0, 100 and 180 ms of added round-trip lag. Players held primary through

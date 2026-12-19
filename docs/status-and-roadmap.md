@@ -1,6 +1,6 @@
 # Vision, status and roadmap
 
-Development snapshot on 2026-12-18, game version 0.2.0, network protocol 34.
+Development snapshot on 2026-12-18, game version 0.2.0, network protocol 35.
 Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
 ## The game
@@ -12,6 +12,23 @@ recovery. The Husk's two-handed overhand uses an expanding arc. The fixed red co
 transitions ran at fixed 30, 60 and 120 FPS with injected mouse/keyboard and joypad
 events. A 900-tick offline replay check found no divergent states or overlapping actions.
 See [multiplayer testing](multiplayer.md#testing) for a position correction near walls.
+**Phase 4A approved.** The local camera reacts to confirmed hits,
+incoming damage and Ground Slam landing. Tune Camera Impact on the Camera node.
+**Phase 4B approved.** Enemy flashes and the local damage vignette are in place.
+**Phase 4C.2 approved in game.** The Warrior's primary combo plays ten blade sweeps across four clips.
+**Phase 4C.3 approved in game.** Confirmed wounds play the Round 4 light or heavy
+wet cut on Temple Husk and metallic clash on Ravager. One sample per material
+and strength.
+**Phase 4C.4 approved in game.** Primary attacks use D1–D4 at 35% per regular
+swing and F1/F3 at 85% per finisher.
+**Phase 4C.5 approved in game.** Rolls play D1–D3 with a 40% chance of R1 or R2.
+**Phase 4C.6 approved in game.** Charge plays D1–D3 and C1/C2 on every launch,
+plus S2 when blocked.
+**Phase 4C.7 voice playtest.** Cataclysm approved in game. Every Ground Slam
+now uses one of G1–G3 without consecutive repeats. Wait for owner feedback.
+**Phase 4C.8 in playtest.** Worn temple stone C at low volume, with slight
+pitch and level changes. One recording so far. Await feedback on loudness.
+
 **Phase 3 approved with hold to attack.** Phase 3B validation passed with injected
 mouse/keyboard and gamepad events at fixed 30, 60 and 120 FPS. Replaying 1,800 ticks
 produced no divergent states or overlapping actions. See [multiplayer tests](multiplayer.md#testing).
@@ -68,7 +85,7 @@ Today players can't damage each other, because attacks only look for enemies.
 
 ## Partially implemented
 
-Ravager is in Stage 4 review. Pulsing fissures and molten sword cuts are approved.
+Ravager is in Stage 4 review. Fissure glow is off for the Phase 4B playtest. Molten sword cuts remain enabled.
 Impact effects are approved. The black ash dissolve starts halfway through Die and is ready for review.
 It plans two or three swipes with equal probability.
 Swipes blend during the end of the returning step,
@@ -97,7 +114,7 @@ protocol 33 client and server. Stages 1–3 were approved. Spawn VFX are on hold
 
 ## Not implemented
 
-Sound and music, menus and settings, saving, progression, bosses, more levels, more characters,
+Other audio and music, menus and settings, saving, progression, bosses, more levels, more characters,
 attributes/buffs/debuffs, automated tests, continuous integration.
 
 ## Known bugs
@@ -122,13 +139,13 @@ attributes/buffs/debuffs, automated tests, continuous integration.
 
 ## Next steps
 
-**Ravager is the current feature.** Wait for owner approval after each effect in Stage 4.
+**Warrior combat audio is the current feature.** Playtest quiet footsteps during running and combat.
+Ravager Stage 4 still requires owner approval after each effect.
 The landing effects are approved. Ravager spawn VFX are deferred until the spawning system is decided.
 
 Suggested candidates, none agreed:
 
 1. Decide whether to respawn or revive fallen players.
-2. Sound.
-3. A balancing pass (the F4 debug view exists for it).
-4. Wave progression.
-5. The modifier system, built the way [decisions.md](decisions.md#no-godotgas) describes.
+2. A balancing pass (the F4 debug view exists for it).
+3. Wave progression.
+4. The modifier system, built the way [decisions.md](decisions.md#no-godotgas) describes.

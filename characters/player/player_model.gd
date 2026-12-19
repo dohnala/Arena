@@ -1,5 +1,17 @@
 class_name PlayerModel
 extends Node3D
+## Quiet temple steps follow rendered foot plants, including steered slashes.
+## Play one blade sweep as the rendered primary swing enters its trail window,
+## even on misses. Replay protection comes from set_attack's count guard.
+## Roll for a separate exertion once per rendered wind-up, independent of contact.
+## Entering the rendered Dash animation triggers roll movement and optional
+## breath once, even when prediction replays the dash during reconciliation.
+## Charge uses the rendered cooldown and travel distance. A point-blank block
+## can start and finish between frames without ever showing the Charge pose.
+## Signal the rendered slam contact so the local camera can follow its timing.
+## Every Cataclysm pairs the leap with one non-repeating G1–G3 exertion.
+## Both follow the Warrior. The landing stays at the
+## strike point so a follow-up action doesn't move or silence the debris.
 ## Death holds a terminal tree state. Nonlethal hits add a brief pose over normal playback.
 ## The player's visible body: the warrior model and its animations.
 ##
@@ -109,6 +121,8 @@ var charging := false:
 				_last_heading = _parent_yaw()
 		charging = value
 
+signal slam_landed
+
 const BLEND_PARAM := &"parameters/Locomotion/blend_position"
 const SPRINT_RATE_PARAM := &"parameters/Locomotion/Sprint/Rate/scale"
 const ROLL_RATE_PARAM := &"parameters/Dash/Rate/scale"
@@ -144,6 +158,7 @@ const ATTACK_TURN_EASE := 0.06
 const TELEPORT_DISTANCE := 2.0
 
 @onready var _tree: AnimationTree = $AnimationTree
+@onready var _warrior := get_node_or_null("../..") as Player
 @onready var _body: Node3D = $Body
 @onready var _color_ring: MeshInstance3D = $ColorRing
 @onready var _sword_fx: SwordFx = $SwordFx
@@ -183,6 +198,84 @@ var _shown_attack_count := -1
 var _swing_clip := &""
 var _swing_time := 0.0
 var _swing_rate := 1.0
+
+## Gain for all primary swings (dB). The spin samples already have a 2 dB lift.
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var swing_volume_db := 0.0
+## Probability per forehand or backhand, including misses (%).
+@export_range(0, 100, 1, "suffix:%") var slash_exertion_chance := 35
+## Probability per low or high spin (%).
+@export_range(0, 100, 1, "suffix:%") var spin_exertion_chance := 85
+## Voice gain independent of the blade and enemy impacts (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var exertion_volume_db := 0.0
+## How early to start the voice before the blade sweep, limited by wind-up (s).
+@export_range(0.0, 0.2, 0.005, "suffix:s") var exertion_lead := 0.08
+var _voice: AudioStreamPlayer3D
+var _slash_voice: AudioStreamRandomizer
+var _spin_voice: AudioStreamRandomizer
+## Leather, gear and stone gain per roll (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var roll_volume_db := 0.0
+## Chance of adding a breath to each roll (%).
+@export_range(0, 100, 1, "suffix:%") var roll_exertion_chance := 40
+## Roll breath gain (dB). The samples already sit 4 dB below roll movement.
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var roll_exertion_volume_db := 0.0
+var _roll_audio: AudioStreamPlayer3D
+var _roll_voice: AudioStreamPlayer3D
+var _showing_roll := false
+## Stone boot gain (dB). Keep the rapid stride well below sword movement.
+@export_range(-60.0, 0.0, 0.5, "suffix:dB") var footstep_volume_db := -14.0
+var _footstep: AudioStreamPlayer3D
+var _leg_skeleton: Skeleton3D
+var _left_foot: int
+var _right_foot: int
+var _planted_side := 0
+## Ignore small ankle differences in idle and crossing poses (skeleton space).
+const STEP_HEIGHT_GAP := 0.045
+## Direction reversals can swap the lower foot twice within one stride.
+const MIN_STEP_INTERVAL := 0.13 # Seconds, below the fastest sprint interval.
+## Gain for the Charge launch and rush (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var charge_volume_db := 0.0
+## Gain for the exertion on every launch (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var charge_exertion_volume_db := 0.0
+## Gain for bracing against a wall or blocking enemy (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var charge_stop_volume_db := 0.0
+var _charge_rush: AudioStreamPlayer3D
+var _charge_voice: AudioStreamPlayer3D
+var _charge_stop: AudioStreamPlayer3D
+var _last_charge_cooldown := 0.0
+var _charge_in_flight := false
+## Takeoff, air and overhead blade gain (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var slam_flight_volume_db := 0.0
+## Ground Slam exertion gain (dB). Each take includes its downswing lead-in.
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var slam_exertion_volume_db := 0.0
+## Ground contact, fractures and debris gain (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var slam_landing_volume_db := 0.0
+var _slam_flight: AudioStreamPlayer3D
+var _slam_voice: AudioStreamPlayer3D
+var _slam_landing: AudioStreamPlayer3D
+var _showing_slam := false
+var _slam_contact_pending := false
+var _swing_audio: AudioStreamPlayer3D
+var _swing_sounds: Dictionary[StringName, AudioStreamRandomizer] = {}
+const SWING_SAMPLES := {
+	&"attack_slash_1": [
+		preload("res://assets/audio/warrior/forehand_1.wav"),
+		preload("res://assets/audio/warrior/forehand_2.wav"),
+		preload("res://assets/audio/warrior/forehand_3.wav"),
+	],
+	&"attack_slash_2": [
+		preload("res://assets/audio/warrior/backhand_1.wav"),
+		preload("res://assets/audio/warrior/backhand_2.wav"),
+		preload("res://assets/audio/warrior/backhand_3.wav"),
+	],
+	&"attack_spin_low": [
+		preload("res://assets/audio/warrior/spin_low_1.wav"),
+		preload("res://assets/audio/warrior/spin_low_2.wav"),
+	],
+	&"attack_spin_high": [
+		preload("res://assets/audio/warrior/spin_high_1.wav"),
+		preload("res://assets/audio/warrior/spin_high_2.wav"),
+	],
+}
 ## How far into the special attack (s of clip time) and how fast it plays.
 var _special_time := 0.0
 var _special_rate := 1.0
@@ -219,6 +312,7 @@ func _ready() -> void:
 		set_process(false)
 		return
 	_install_slash_legs()
+	_setup_action_audio()
 	_sprint_ground_speed = _clip_ground_speed(_clip_of(&"Locomotion/Sprint")) * run_stride_correction
 	_last_heading = _parent_yaw()
 	_idle_clips = _selector_inputs(&"Locomotion/Idle")
@@ -276,6 +370,8 @@ func die(index: int, already_dead: bool) -> void:
 	_charge_fx.set_active(false)
 	_charge_ghosts.set_active(false)
 	_charge_dust.set_active(false)
+	_slam_flight.stop()
+	_slam_voice.stop()
 	var playback: AnimationNodeStateMachinePlayback = _tree.get(&"parameters/playback")
 	var state := StringName("Death%d" % index)
 	if already_dead or not playback.is_playing():
@@ -529,6 +625,7 @@ func _process(delta: float) -> void:
 	_update_speed(delta)
 	_update_facing(delta)
 	_update_animation(delta)
+	_update_footsteps()
 	_update_sword_fx(delta)
 	_twist.time = maxf(0.0, _swing_time)
 	_twist.weight = _leg_weight if attacking else 0.0
@@ -537,6 +634,7 @@ func _process(delta: float) -> void:
 	_charge_fx.set_active(charging)
 	_charge_ghosts.set_active(charging)
 	_charge_dust.set_active(charging)
+	_update_charge_audio()
 
 
 ## Where the impact's dust starts: within this part of the landing hit's
@@ -548,6 +646,14 @@ const IMPACT_DUST_AREA := 0.3
 ## downswing), and sets off the special attack's impact as its downswing
 ## ends on the floor.
 func _update_sword_fx(delta: float) -> void:
+	# Check the rendered transition after prediction replay, never in the setter.
+	if special_attacking and not _showing_slam:
+		_slam_contact_pending = true
+		_slam_flight.volume_db = slam_flight_volume_db
+		_slam_voice.volume_db = slam_exertion_volume_db
+		_slam_flight.play()
+		_slam_voice.play()
+	_showing_slam = special_attacking
 	if special_attacking:
 		_special_time += delta * _special_rate
 		_arc = SwordArcs.burning(_special_clip, _special_time)
@@ -555,12 +661,12 @@ func _update_sword_fx(delta: float) -> void:
 		var arcs := SwordArcs.arcs_for(_special_clip)
 		if not _special_landed and not arcs.is_empty() and _special_time >= arcs[0].to:
 			_special_landed = true
+			slam_landed.emit()
 			# The blade strikes the floor: crack it around the landing hit,
 			# centred like the hit, ahead of the player (where it's drawn),
 			# and throw sparks and a cloud of dust up out of it.
-			var ahead := Vector3(special_direction.x, 0.0, special_direction.z).normalized()
-			var centre := get_parent_node_3d().get_global_transform_interpolated().origin + ahead * _special_offset
-			var impact := Vector3(centre.x, _body.global_position.y, centre.z)
+			var impact := _slam_position()
+			_play_slam_landing(impact)
 			_ground_cracks.burst(impact, _special_radius)
 			_impact_sparks.burst(impact)
 			_impact_dust.burst(impact, _special_radius * IMPACT_DUST_AREA)
@@ -569,14 +675,188 @@ func _update_sword_fx(delta: float) -> void:
 		# turn and narrows the trail; keep its full width instead.
 		_burn_trail(false)
 		return
+	# A buffered action can skip the contact frame at low render rates.
+	if _slam_contact_pending:
+		_play_slam_landing(_slam_position())
 	if not attacking or _swing_clip == &"":
 		_arc = {}
 		_burn_trail(true)
 		return
+	var previous_time := _swing_time
 	_swing_time += delta * _swing_rate
+	var arcs := SwordArcs.arcs_for(_swing_clip)
+	if not arcs.is_empty():
+		var sweep_at: float = arcs[0].from
+		var voice_at := maxf(0.0, sweep_at - exertion_lead * _swing_rate)
+		if previous_time < voice_at and _swing_time >= voice_at:
+			_try_exertion()
+		if previous_time < sweep_at and _swing_time >= sweep_at:
+			_swing_audio.volume_db = swing_volume_db
+			_swing_audio.stream = _swing_sounds[_swing_clip]
+			_swing_audio.play()
 	_arc = SwordArcs.burning(_swing_clip, _swing_time)
 	_arc_time = _swing_time
 	_burn_trail(true)
+
+
+func _slam_position() -> Vector3:
+	var ahead := Vector3(special_direction.x, 0.0, special_direction.z).normalized()
+	var centre := get_parent_node_3d().get_global_transform_interpolated().origin + ahead * _special_offset
+	return Vector3(centre.x, _body.global_position.y, centre.z)
+
+
+func _play_slam_landing(impact: Vector3) -> void:
+	if not _slam_contact_pending:
+		return
+	_slam_contact_pending = false
+	_slam_landing.global_position = impact
+	_slam_landing.volume_db = slam_landing_volume_db
+	_slam_landing.play()
+
+
+## Keep randomizer history per Warrior and sound pool so consecutive uses differ.
+func _setup_action_audio() -> void:
+	_leg_skeleton = _body.get_node("%GeneralSkeleton")
+	_left_foot = _leg_skeleton.find_bone(&"LeftFoot")
+	_right_foot = _leg_skeleton.find_bone(&"RightFoot")
+	_footstep = _audio_player(&"StoneStep")
+	var steps := AudioStreamRandomizer.new()
+	steps.add_stream(0, preload("res://assets/audio/warrior/step_stone_c.wav"))
+	steps.random_pitch = 1.025
+	steps.random_volume_offset_db = 0.75
+	_footstep.stream = steps
+	_slam_flight = _audio_player(&"SlamFlight")
+	_slam_flight.stream = preload("res://assets/audio/warrior/slam_flight.wav")
+	_slam_voice = _audio_player(&"SlamExertion")
+	_slam_voice.stream = _sample_pool([
+		preload("res://assets/audio/warrior/slam_g1.wav"),
+		preload("res://assets/audio/warrior/slam_g2.wav"),
+		preload("res://assets/audio/warrior/slam_g3.wav"),
+	])
+	_slam_landing = _audio_player(&"SlamLanding")
+	_slam_landing.top_level = true
+	_slam_landing.stream = preload("res://assets/audio/warrior/slam_landing.wav")
+	_charge_rush = _audio_player(&"ChargeRush")
+	_charge_rush.stream = _sample_pool([
+		preload("res://assets/audio/warrior/charge_d1.wav"),
+		preload("res://assets/audio/warrior/charge_d2.wav"),
+		preload("res://assets/audio/warrior/charge_d3.wav"),
+	])
+	_charge_voice = _audio_player(&"ChargeExertion")
+	_charge_voice.stream = _sample_pool([
+		preload("res://assets/audio/warrior/charge_c1.wav"),
+		preload("res://assets/audio/warrior/charge_c2.wav"),
+	])
+	_charge_stop = _audio_player(&"ChargeStop")
+	_charge_stop.stream = preload("res://assets/audio/warrior/charge_s2.wav")
+	_roll_audio = _audio_player(&"RollAudio")
+	_roll_audio.stream = _sample_pool([
+		preload("res://assets/audio/warrior/roll_d1.wav"),
+		preload("res://assets/audio/warrior/roll_d2.wav"),
+		preload("res://assets/audio/warrior/roll_d3.wav"),
+	])
+	_roll_voice = _audio_player(&"RollExertionAudio")
+	_roll_voice.stream = _sample_pool([
+		preload("res://assets/audio/warrior/roll_r1.wav"),
+		preload("res://assets/audio/warrior/roll_r2.wav"),
+	])
+	_swing_audio = _audio_player(&"SwingAudio")
+	_voice = _audio_player(&"ExertionAudio")
+	for clip: StringName in SWING_SAMPLES:
+		_swing_sounds[clip] = _sample_pool(SWING_SAMPLES[clip])
+	_slash_voice = _sample_pool([
+		preload("res://assets/audio/warrior/exert_d1.wav"),
+		preload("res://assets/audio/warrior/exert_d2.wav"),
+		preload("res://assets/audio/warrior/exert_d3.wav"),
+		preload("res://assets/audio/warrior/exert_d4.wav"),
+	])
+	_spin_voice = _sample_pool([
+		preload("res://assets/audio/warrior/exert_f1.wav"),
+		preload("res://assets/audio/warrior/exert_f3.wav"),
+	])
+
+
+func _audio_player(node_name: StringName) -> AudioStreamPlayer3D:
+	var audio := AudioStreamPlayer3D.new()
+	audio.name = node_name
+	audio.unit_size = 32.0  # Camera sits about 33 m from the local player.
+	audio.max_db = 0.0
+	add_child(audio)
+	return audio
+
+
+func _sample_pool(samples: Array) -> AudioStreamRandomizer:
+	var sounds := AudioStreamRandomizer.new()
+	sounds.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+	for sample: AudioStream in samples:
+		sounds.add_stream(-1, sample)
+	return sounds
+
+
+func _try_exertion() -> void:
+	var spin := Player.FINISHERS.has(_swing_clip)
+	var chance := spin_exertion_chance if spin else slash_exertion_chance
+	if randi_range(1, 100) <= chance:
+		_voice.volume_db = exertion_volume_db
+		_voice.stream = _spin_voice if spin else _slash_voice
+		_voice.play()
+
+
+## Wait for the opposite foot to take the weight before playing another step.
+## Track the planted side even when action audio takes over, to avoid a
+## phantom step when a roll or landing blends back to locomotion.
+func _update_footsteps() -> void:
+	if _left_foot < 0 or _right_foot < 0:
+		return
+	var left := _leg_skeleton.get_bone_global_pose(_left_foot).origin.y
+	var right := _leg_skeleton.get_bone_global_pose(_right_foot).origin.y
+	if absf(left - right) < STEP_HEIGHT_GAP:
+		return
+	var side := -1 if left < right else 1
+	if side == _planted_side:
+		return
+	_planted_side = side
+	if _speed < 1.0 or dashing or _showing_roll or charging or special_attacking:
+		return
+	if attacking and (not steering_slash or Player.FINISHERS.has(_swing_clip)):
+		return
+	if _footstep.playing and _footstep.get_playback_position() < MIN_STEP_INTERVAL:
+		return
+	_footstep.volume_db = footstep_volume_db
+	_footstep.play()
+
+
+func _play_roll_audio() -> void:
+	_roll_audio.volume_db = roll_volume_db
+	_roll_audio.play()
+	if randi_range(1, 100) <= roll_exertion_chance:
+		_roll_voice.volume_db = roll_exertion_volume_db
+		_roll_voice.play()
+
+
+## A cooldown reset catches even a one-tick block. Ignore small corrections
+## and stale cooldowns when another Warrior first becomes visible.
+func _update_charge_audio() -> void:
+	if not _warrior:
+		return
+	var remaining := _warrior.charge_cooldown_left
+	var reset := remaining - _last_charge_cooldown > _warrior.charge_cooldown * 0.5
+	_last_charge_cooldown = remaining
+	var elapsed := _warrior.charge_cooldown - remaining
+	var fresh := reset and elapsed <= _warrior.charge_distance / _warrior.charge_speed
+	if not _charge_in_flight and (charging or fresh):
+		_charge_in_flight = true
+		_charge_rush.volume_db = charge_volume_db
+		_charge_rush.play()
+		_charge_voice.volume_db = charge_exertion_volume_db
+		_charge_voice.play()
+	if _charge_in_flight and not charging:
+		_charge_in_flight = false
+		if _warrior.charge_travelled < _warrior.charge_distance - 0.001:
+			# Cut the rush over 20 ms as in the audition. Let the breath finish.
+			create_tween().tween_property(_charge_rush, "volume_db", -60.0, 0.02)
+			_charge_stop.volume_db = charge_stop_volume_db
+			_charge_stop.play()
 
 
 ## Burns the trail (trail_style) along the arc burning now, if any.
@@ -661,7 +941,11 @@ func _update_animation(delta: float) -> void:
 	# starts a frame or two after the dash, so it ends a little after it too),
 	# or earlier if the player is already running again.
 	var playback: AnimationNodeStateMachinePlayback = _tree.get(&"parameters/playback")
-	_tree.set(DASH_CONDITION, dashing and playback.get_current_node() != &"Dash")
+	var rolling := playback.get_current_node() == &"Dash"
+	if rolling and not _showing_roll:
+		_play_roll_audio()
+	_showing_roll = rolling
+	_tree.set(DASH_CONDITION, dashing and not rolling)
 	var recovered := false
 	if not dashing:
 		_since_dash_end += delta

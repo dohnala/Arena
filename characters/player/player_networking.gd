@@ -3,6 +3,8 @@ extends Node
 ## Replay held primary per tick. Only press edges survive a dropped input.
 ## Death stops prediction and interpolation. Ignore inputs and snapshots still in flight.
 ## Interpolate slash steering as a discrete flag alongside the attack clip.
+## Sample existing Charge distance and cooldown with its flag so remote
+## audio can distinguish a blocked rush from a full run, even between ticks.
 ## Runs a Player over the network. Each machine gives it one of three roles:
 ##
 ## SERVER (dedicated server, or this game offline): the real simulation. Takes
@@ -108,7 +110,9 @@ func _process(delta: float) -> void:
 		player.attack_index = _interpolator.attack_index
 		player.attack_count = _interpolator.attack_count
 		player.is_attacking = _interpolator.attacking
-		player.steering_slash = _interpolator.extra
+		player.steering_slash = _interpolator.extra.steering
+		player.charge_travelled = _interpolator.extra.travelled
+		player.charge_cooldown_left = _interpolator.extra.cooldown
 		player.is_special_attacking = _interpolator.special_attacking
 		player.is_charging = _interpolator.charging
 
@@ -265,7 +269,9 @@ func _apply_snapshot(value: Array) -> void:
 	# value = [tick, seq, ...Player.get_sim_state()]; state[3] is is_dashing,
 	# state[8] is_attacking, state[11] attack_index, state[12] attack_count,
 	# state[15] is_special_attacking, state[20] is_charging, state[25] steering_slash.
-	_interpolator.push(value[0], value[2], value[3], value[5], value[10], value[13], value[14], value[17], value[22], value[27])
+	# The two leading fields are tick and input sequence.
+	var extra := {"steering": value[27], "travelled": value[24], "cooldown": value[25]}
+	_interpolator.push(value[0], value[2], value[3], value[5], value[10], value[13], value[14], value[17], value[22], extra)
 
 
 func _release_delayed_snapshots() -> void:

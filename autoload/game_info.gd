@@ -6,9 +6,9 @@ class_name GameInfo
 ## - Protocol version: bump PROTOCOL_VERSION whenever network messages or
 ##   synced data change in a way older builds can't understand.
 ## Clients and servers whose versions differ refuse to play together (Network).
-## Protocol 34 separates primary presses from held input for automatic combos.
+## Protocol 35 sends confirmed impact cues to the affected player only.
 
-const PROTOCOL_VERSION := 34
+const PROTOCOL_VERSION := 35
 
 
 static func get_game_name() -> String:

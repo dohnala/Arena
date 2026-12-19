@@ -1,6 +1,8 @@
 class_name TempleHusk
 extends EnemyBody
+## Confirmed wounds pair ichor with wet cuts at the same hit height.
 ## EnemyBody supplies targeting, navigation, combat geometry, health and wound sync.
+## A per-body emission pulse leaves the debug overlay and death dissolve independent.
 ## Face the target before committing. Keep the cone fixed until impact,
 ## interruption or death. Overhands count outwards and claws sweep across.
 ## The selected attack clip determines the direction of the Warrior's blood spray.
@@ -63,6 +65,9 @@ enum State { IDLE, WALK, SCREAM, RUN, ATTACK, STAGGER }
 
 ## The animation library's name in the AnimationPlayer.
 const LIBRARY := &"husk"
+const LIGHT_IMPACT := preload("res://assets/audio/warrior/husk_light.wav")
+const HEAVY_IMPACT := preload("res://assets/audio/warrior/husk_heavy.wav")
+
 ## Every clip it plays; clients are told the index.
 const CLIPS: Array[StringName] = [
 	&"idle_1", &"idle_2", &"walk", &"run", &"scream",
@@ -141,7 +146,8 @@ var _walk_clip_speed := 1.0
 ## The debug tint on the model now.
 var _shown_tint := EnemyDebug.Tint.NONE
 ## Sprays ichor out of its wounds; null on a headless server.
-var _ichor: IchorSpray = null
+var _ichor: IchorSpray
+var _skin: BaseMaterial3D = null
 
 ## Set by EnemySpawner before entering the tree. A spawned husk rises
 ## out of a rift (SpawnRift) after `emerge_after` s and forms over
@@ -159,6 +165,14 @@ func _ready() -> void:
 	_cooldowns.fill(0.0)
 	_interrupts_left = max_interrupts
 	if DisplayServer.get_name() != "headless":
+		var mesh := $Body.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+		_skin = mesh.get_active_material(0).duplicate() as BaseMaterial3D
+		_skin.emission_enabled = true
+		_skin.emission = Color(0.245, 0.045, 0.035)
+		_skin.emission_operator = BaseMaterial3D.EMISSION_OP_ADD
+		_skin.emission_texture = _skin.albedo_texture
+		_skin.emission_energy_multiplier = 0.0
+		mesh.set_surface_override_material(0, _skin)
 		_ichor = IchorSpray.new()
 		add_child(_ichor)
 	_animation.animation_finished.connect(_on_animation_finished)
@@ -495,6 +509,11 @@ func _emerge() -> void:
 
 ## A hit's wound: ichor sprays out of the body's side facing the blow, at
 ## `wound` (m) up, flung along `away` (away from the blow).
+func _set_hit_flash(strength: float) -> void:
+	_skin.emission_energy_multiplier = 0.55 * strength
+
+
 func _show_wound(away: Vector3, wound: float, heavy: bool, _sweep: int) -> void:
+	_play_impact(HEAVY_IMPACT if heavy else LIGHT_IMPACT, wound)
 	if _ichor:
 		_ichor.burst(global_position + Vector3.UP * wound - away * radius * 0.8, away, heavy)

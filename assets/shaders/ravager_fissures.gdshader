@@ -7,6 +7,7 @@ uniform float ember_energy = 1.5;
 uniform float pulse_energy = 3.5;
 uniform float period = 2.4;
 uniform float phase = 0.0;
+uniform float hit_flash = 0.0;
 
 varying float heat;
 // MoltenCuts packs centre/age, sweep/half-length and normal/half-width.
@@ -51,8 +52,11 @@ void fragment() {
 	vec3 ink = texture(paint, UV).rgb;
 	float lava = smoothstep(0.055, 0.32, ink.r - max(ink.g, ink.b));
 	vec3 fire = vec3(ink.r, ink.g * 0.85 + ink.r * 0.045, ink.b * 0.2);
-	// Unshaded additive colour is already independent of scene lighting.
-	ALBEDO = fire * lava * heat;
+	// Let the red tint read against dark stone. Restore the current heartbeat
+	// as the flash fades, without dimming the separate sword marks.
+	float glow = 1.0 - smoothstep(0.0, 0.75, hit_flash);
+	ALBEDO = fire * lava * heat * glow;
+	ALBEDO += hit_flash * vec3(0.0135, 0.001, 0.0005);
 	for (int i = 0; i < cut_count; i++) {
 		ALBEDO += slash(3 * i);
 	}

@@ -1,4 +1,6 @@
 extends Node3D
+## Follows the local player. Impacts shift the view in the camera plane only,
+## leaving the follow target, dead zones and perspective aiming origin stable.
 
 @export var target: Node3D
 ## How quickly the camera catches up: the gap shrinks by this rate per second.
@@ -20,6 +22,35 @@ extends Node3D
 @export var attack_dead_zone: float = 1.5
 @export var dead_zone_recovery: float = 2.0
 
+@export_group("Camera Impact")
+## Global multiplier for local combat feedback. Zero disables all impulses.
+@export_range(0.0, 2.0, 0.05) var impact_intensity := 1.0
+## Peak camera displacement for a connecting slash.
+@export_range(0.0, 0.3, 0.001, "suffix:m") var slash_amplitude := 0.022
+## Time from contact to rest.
+@export_range(0.01, 0.5, 0.005, "suffix:s") var slash_duration := 0.05
+## Peak camera displacement for a connecting spin.
+@export_range(0.0, 0.3, 0.001, "suffix:m") var finisher_amplitude := 0.055
+## Time from contact to rest.
+@export_range(0.01, 0.5, 0.005, "suffix:s") var finisher_duration := 0.08
+## Peak camera displacement for first charge contact.
+@export_range(0.0, 0.3, 0.001, "suffix:m") var charge_amplitude := 0.075
+## Time from contact to rest.
+@export_range(0.01, 0.5, 0.005, "suffix:s") var charge_duration := 0.10
+## Peak camera displacement for incoming damage.
+@export_range(0.0, 0.3, 0.001, "suffix:m") var damage_amplitude := 0.070
+## Time from contact to rest.
+@export_range(0.01, 0.5, 0.005, "suffix:s") var damage_duration := 0.10
+## Peak camera displacement for Ground Slam landing.
+@export_range(0.0, 0.3, 0.001, "suffix:m") var slam_amplitude := 0.115
+## Time from contact to rest.
+@export_range(0.01, 0.5, 0.005, "suffix:s") var slam_duration := 0.15
+
+@onready var _camera: Camera3D = $CameraPivot/Camera3D
+var _amplitude := 0.0
+var _duration := 0.0
+var _elapsed := 0.0
+var _axis := Vector2.ZERO
 var _zone := 0.0
 
 
@@ -41,7 +72,56 @@ func snap_to_target() -> void:
 	_zone = dead_zone
 
 
+## Keep the strongest impulse instead of adding offsets or restarting on a crowd.
+func play_impact(kind: Player.Impact, direction: Vector3) -> void:
+	if impact_intensity <= 0.0 or DisplayServer.get_name() == "headless":
+		return
+	var amplitude: float
+	var duration: float
+	match kind:
+		Player.Impact.SLASH:
+			amplitude = slash_amplitude
+			duration = slash_duration
+		Player.Impact.FINISHER:
+			amplitude = finisher_amplitude
+			duration = finisher_duration
+		Player.Impact.CHARGE:
+			amplitude = charge_amplitude
+			duration = charge_duration
+		Player.Impact.DAMAGE:
+			amplitude = damage_amplitude
+			duration = damage_duration
+		Player.Impact.SLAM:
+			amplitude = slam_amplitude
+			duration = slam_duration
+		_:
+			return
+	if amplitude <= _amplitude:
+		return
+	var local := _camera.global_basis.inverse() * direction
+	_axis = Vector2(local.x, local.y).normalized()
+	if _axis.is_zero_approx():
+		_axis = Vector2.DOWN
+	_amplitude = amplitude
+	_duration = duration
+	_elapsed = 0.0
+
+
+func _update_impact(delta: float) -> void:
+	if _amplitude == 0.0:
+		return
+	# Show the peak for one rendered frame even at low frame rates, then rebound.
+	var t := minf(_elapsed / _duration, 1.0)
+	var offset := _axis * _amplitude * impact_intensity * cos(TAU * t) * (1.0 - t) * (1.0 - t)
+	_camera.h_offset = offset.x
+	_camera.v_offset = offset.y
+	_elapsed += delta
+	if t >= 1.0 or impact_intensity <= 0.0:
+		_amplitude = 0.0
+
+
 func _process(delta: float) -> void:
+	_update_impact(delta)
 	if target == null:
 		return
 

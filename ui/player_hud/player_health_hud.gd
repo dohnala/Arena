@@ -2,6 +2,7 @@ extends CanvasLayer
 ## The local player's health in the top-left corner: the warrior portrait
 ## frame with a red bar and the health number in the dark slot at its right end.
 ##
+## Local health loss also restarts a screen-edge fade below the HUD.
 ## Works like the enemy health bars: on damage the red drops at once, the lost
 ## part shows white for a moment and then shrinks away to the left; the bar
 ## also flashes and shakes a little. Healing slides the bar back up.
@@ -34,6 +35,13 @@ const NUMBER_RECT := Rect2(828, 186, 244, 68)
 @export var margin := Vector2(16, 12)
 @export var trail_delay := 0.4
 @export var trail_duration := 0.35
+## Fade from the hit to clear edges (16 frames at 60 FPS).
+@export_range(0.05, 1.0, 0.001, "suffix:s") var vignette_duration := 16.0 / 60.0
+## Peak opacity of the damage overlay. Zero disables it.
+@export_range(0.0, 1.0, 0.01) var vignette_opacity := 0.88
+
+var _vignette: TextureRect
+var _vignette_left := 0.0
 
 var fill_value := 1.0:
 	set(value):
@@ -61,6 +69,18 @@ var _flash_tween: Tween
 func _init() -> void:
 	layer = 80
 	visible = false
+
+	if DisplayServer.get_name() != "headless":
+		var backdrop := CanvasLayer.new()
+		backdrop.layer = 1
+		add_child(backdrop)
+		_vignette = TextureRect.new()
+		_vignette.texture = preload("res://assets/ui/hud/damage_vignette.png")
+		_vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		backdrop.add_child(_vignette)
+		_vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_vignette.hide()
 
 	_root = Control.new()
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -108,6 +128,9 @@ func _init() -> void:
 func set_player(player: Player) -> void:
 	if _player and _player.health_changed.is_connected(_on_health_changed):
 		_player.health_changed.disconnect(_on_health_changed)
+	_vignette_left = 0.0
+	if _vignette:
+		_vignette.hide()
 	_player = player
 	visible = player != null
 	if player == null:
@@ -136,6 +159,10 @@ func _set_health(health: float, max_health: float, animate: bool) -> void:
 
 
 func _on_damage(ratio: float) -> void:
+	if _vignette and vignette_opacity > 0.0:
+		_vignette_left = vignette_duration
+		_vignette.modulate.a = vignette_opacity
+		_vignette.show()
 	# Hits in quick succession grow one white trail rather than restarting it.
 	trail_value = maxf(trail_value, fill_value)
 	fill_value = ratio
@@ -169,6 +196,12 @@ func _kill_tweens() -> void:
 func _process(delta: float) -> void:
 	if not visible:
 		return
+	if _vignette and _vignette.visible:
+		if _vignette_left <= 0.0:
+			_vignette.hide()
+		else:
+			_vignette.modulate.a = vignette_opacity * smoothstep(0.0, vignette_duration, _vignette_left)
+			_vignette_left = move_toward(_vignette_left, 0.0, delta)
 	var shake_offset := Vector2.ZERO
 	if _shake > 0.0:
 		shake_offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * 3.0 * _shake

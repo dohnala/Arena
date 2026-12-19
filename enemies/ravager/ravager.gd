@@ -1,5 +1,6 @@
 class_name Ravager
 extends EnemyBody
+## Confirmed wounds pair stone chips and sparks with steel clashes at the same hit height.
 ## A blocking temple guardian. The server chooses a starting hand and
 ## two or three swipes with equal odds. Overlap the returning step with the next swipe's
 ## opening stance. Every swing and recovery uses swipe_speed.
@@ -12,12 +13,16 @@ extends EnemyBody
 ## Only a confirmed landing scatters loose stone and fractures the floor.
 ## The ground capsule passes over players in flight, but still stops at walls.
 ## Clients use the synchronized jump phase for local movement collision.
-## A heartbeat adds light over a steady ember glow on a separate pass for dissolves.
+## Fissure emission is off by default. The separate pass still draws flashes and cuts.
+## The red hit flash briefly suppresses fissure light while cuts remain visible.
 ## Hits shed sparks and stone. Ground Slam cuts downwards, primary hits across.
 ## Swipe spray follows the active hand across the body. Jump spray is radial.
 ## Start the ash dissolve halfway through Die while the body settles.
 
 enum State { IDLE, RUN, TURN, SWIPE, JUMP, DEAD, ALIGN }
+const LIGHT_IMPACT := preload("res://assets/audio/warrior/ravager_light.wav")
+const HEAVY_IMPACT := preload("res://assets/audio/warrior/ravager_heavy.wav")
+
 const CLIPS: Array[StringName] = [
 	&"idle", &"run", &"turn_left_90", &"turn_right_90",
 	&"attack_swipe_left", &"attack_swipe_right", &"attack_jump", &"die",
@@ -68,9 +73,9 @@ const STANCE_BLEND := 9.0 / 30.0
 @export_range(0.0, 1.0, 0.05) var retreat_weight := 0.9
 @export_group("Fissures")
 ## Resting emission between beats (HDR).
-@export_range(0.0, 10.0, 0.1) var ember_energy := 1.5
+@export_range(0.0, 10.0, 0.1) var ember_energy := 0.0
 ## Extra emission at the peak of each beat. Set to zero for a steady glow.
-@export_range(0.0, 15.0, 0.1) var pulse_energy := 3.5
+@export_range(0.0, 15.0, 0.1) var pulse_energy := 0.0
 ## Seconds between heartbeats.
 @export_range(0.5, 6.0, 0.1, "suffix:s") var pulse_period := 2.4
 @export_group("Sword cuts")
@@ -105,6 +110,7 @@ var _warned_peers := PackedInt32Array()
 var _launched := false
 var _action: Animation
 var _dissolving := false
+var _glow: ShaderMaterial
 var _airborne := false
 var _underfoot: Array[Player] = []
 var _cuts: MoltenCuts
@@ -123,19 +129,19 @@ func _ready() -> void:
 
 
 func _setup_fissures() -> void:
-	var glow := ShaderMaterial.new()
-	glow.shader = preload("res://assets/shaders/ravager_fissures.gdshader")
-	glow.set_shader_parameter(&"ember_energy", ember_energy)
-	glow.set_shader_parameter(&"pulse_energy", pulse_energy)
-	glow.set_shader_parameter(&"period", pulse_period)
+	_glow = ShaderMaterial.new()
+	_glow.shader = preload("res://assets/shaders/ravager_fissures.gdshader")
+	_glow.set_shader_parameter(&"ember_energy", ember_energy)
+	_glow.set_shader_parameter(&"pulse_energy", pulse_energy)
+	_glow.set_shader_parameter(&"period", pulse_period)
 	# Stagger multiple Ravagers without consuming gameplay randomness.
-	glow.set_shader_parameter(&"phase", float(get_instance_id() % 997) / 997.0)
+	_glow.set_shader_parameter(&"phase", float(get_instance_id() % 997) / 997.0)
 	var mesh := $Body.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 	var stone := mesh.get_active_material(0).duplicate() as BaseMaterial3D
-	glow.set_shader_parameter(&"paint", stone.albedo_texture)
-	stone.next_pass = glow
+	_glow.set_shader_parameter(&"paint", stone.albedo_texture)
+	stone.next_pass = _glow
 	mesh.set_surface_override_material(0, stone)
-	_cuts = MoltenCuts.new(_skeleton, glow)
+	_cuts = MoltenCuts.new(_skeleton, _glow)
 	add_child(_cuts)
 
 
@@ -158,7 +164,12 @@ func take_slash(amount: float, away: Vector3, impulse: float, player_y: float, c
 	health -= amount
 
 
+func _set_hit_flash(strength: float) -> void:
+	_glow.set_shader_parameter(&"hit_flash", strength)
+
+
 func _show_wound(away: Vector3, level: float, heavy: bool, sweep: int) -> void:
+	_play_impact(HEAVY_IMPACT if heavy else LIGHT_IMPACT, level)
 	if not _cuts:
 		return
 	var normal := -away

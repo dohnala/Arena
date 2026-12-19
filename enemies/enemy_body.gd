@@ -3,7 +3,8 @@ extends CharacterBody3D
 ## Shared humanoid enemy body. Each subclass owns its decisions, attack sequence
 ## and death presentation. Only the server moves, chooses targets and hits.
 ## Clients interpolate the body and follow its clip, including late joins.
-## A single wound event lets each enemy render its own response to a hit.
+## Confirmed wounds drive the flash and spatial contact sound. Each enemy
+## supplies its own material response, independent of the Warrior's swing.
 ## Enemies can hold their pose or keep animating during the shared ash dissolve.
 ## Dead players remain network viewers but are excluded from aggro and strikes.
 ## Locked sector warnings count down independently of interpolated enemy poses.
@@ -70,6 +71,12 @@ signal died
 @export_group("Hits")
 ## Impulse threshold for heavy wound effects and the Husk's heavy stagger.
 @export_range(1.0, 5000.0, 5.0, "suffix:kg·m/s") var heavy_impulse := 300.0
+## Time from the first rendered frame of a hit to the original material.
+@export_range(0.02, 0.2, 0.005, "suffix:s") var hit_flash_duration := 0.1
+## Local brightness multiplier. Zero disables the flash without hiding wounds.
+@export_range(0.0, 2.0, 0.05) var hit_flash_intensity := 1.0
+## Gain for confirmed light and heavy contacts (dB).
+@export_range(-40.0, 6.0, 0.5, "suffix:dB") var impact_volume_db := 0.0
 @export_group("")
 
 ## Current health, 0..max_health. Set to max_health when the enemy spawns.
@@ -115,6 +122,8 @@ var _warning: LandingWarning
 var _swipe_viewers := PackedInt32Array()
 var _refresh_at := 0.0
 
+var _flash_remaining := 0.0
+var _flash_peak := 0.0
 var _library: StringName
 var _clips: Array[StringName]
 
@@ -149,6 +158,12 @@ func _setup_body(library: StringName, clips: Array[StringName]) -> void:
 func _process(delta: float) -> void:
 	if is_dead:
 		return
+	if _flash_peak > 0.0:
+		var strength := smoothstep(0.0, hit_flash_duration, _flash_remaining)
+		_flash_remaining = maxf(0.0, _flash_remaining - delta)
+		_set_hit_flash(_flash_peak * strength)
+		if strength == 0.0:
+			_flash_peak = 0.0
 	if not multiplayer.is_server() and _interpolator.sample(delta):
 		position = _interpolator.position
 		rotation.y = _interpolator.yaw
@@ -405,7 +420,7 @@ func _rpc_state(tick: int, at: Vector3, yaw: float, clip: int, speed_scale: floa
 ## Server: one visual event per hit. Send direction in the body's frame so
 ## the wound follows the interpolated facing. Sweep is zero for a blunt hit.
 func _wound(away: Vector3, level: float, heavy: bool, sweep := 0) -> void:
-	_show_wound(away, level, heavy, sweep)
+	_present_wound(away, level, heavy, sweep)
 	if Network.is_online():
 		var local_away := global_basis.inverse() * away
 		for peer in _audience():
@@ -415,7 +430,35 @@ func _wound(away: Vector3, level: float, heavy: bool, sweep := 0) -> void:
 # Unlike a movement snapshot, a later update can't replace a missed wound.
 @rpc("authority", "call_remote", "reliable")
 func _rpc_wound(local_away: Vector3, level: float, heavy: bool, sweep: int) -> void:
-	_show_wound(global_basis * local_away, level, heavy, sweep)
+	_present_wound(global_basis * local_away, level, heavy, sweep)
+
+
+func _present_wound(away: Vector3, level: float, heavy: bool, sweep: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if not is_dead and hit_flash_intensity > 0.0:
+		# Simultaneous hits share one pulse, capped at the heavier hit.
+		_flash_peak = maxf(_flash_peak, hit_flash_intensity * (1.3 if heavy else 1.0))
+		_flash_remaining = hit_flash_duration
+	_show_wound(away, level, heavy, sweep)
+
+
+## One voice per wound so simultaneous attackers don't cut each other off.
+## Called only from the rendered wound path, including lethal hits.
+func _play_impact(sound: AudioStream, level: float) -> void:
+	var voice := AudioStreamPlayer3D.new()
+	voice.stream = sound
+	voice.position.y = level
+	voice.unit_size = 32.0  # Match the Warrior's swing at the camera distance.
+	voice.max_db = 0.0
+	voice.volume_db = impact_volume_db
+	voice.finished.connect(voice.queue_free)
+	add_child(voice)
+	voice.play()
+
+
+func _set_hit_flash(_strength: float) -> void:
+	pass
 
 
 func _show_wound(_away: Vector3, _level: float, _heavy: bool, _sweep: int) -> void:
@@ -425,6 +468,10 @@ func _show_wound(_away: Vector3, _level: float, _heavy: bool, _sweep: int) -> vo
 func _die() -> void:
 	if is_dead:
 		return
+	if _flash_peak > 0.0:
+		_set_hit_flash(0.0)
+		_flash_remaining = 0.0
+		_flash_peak = 0.0
 	is_dead = true
 	remove_from_group(AttackTargeting.ENEMY_GROUP)
 	died.emit()

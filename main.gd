@@ -1,6 +1,7 @@
 extends Node
 ## Root of the game scene: camera target, stats overlay, the player health
 ## and ability HUDs and display settings.
+## Only the local player drives camera impulses, including the rendered slam landing.
 ## Esc (quit_game) is handled globally by the App autoload.
 ##
 ## The arena stays hidden behind a LoadingCover until this machine's player
@@ -46,6 +47,10 @@ func _on_player_added(player: Player, is_local: bool) -> void:
 		return
 	$Camera.target = player
 	$Camera.snap_to_target()
+	if DisplayServer.get_name() != "headless":
+		player.impact_confirmed.connect($Camera.play_impact)
+		player.get_node("Pivot/PlayerModel").slam_landed.connect(
+			$Camera.play_impact.bind(Player.Impact.SLAM, Vector3.ZERO))
 	if _health_hud:
 		_health_hud.set_player(player)
 	if _ability_hud:

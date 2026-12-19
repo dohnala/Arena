@@ -2,6 +2,7 @@ class_name PlayerInput
 extends Node
 ## Reads what the local player presses. Only used on the owner's machine (and
 ## offline); PlayerNetworking sends the result to the server.
+## Aim from the unshifted perspective camera so impacts cannot steer a swing.
 ## Sample held primary separately so release never leaves an automatic swing queued.
 ## During a primary chain the stick can steer away from the previous target.
 ## A new enemy in the stick cone takes priority over that fallback.
@@ -111,7 +112,7 @@ func _read_aim(move_direction: Vector3, leap: bool, charge: bool = false) -> Vec
 	var to_point := Vector3.ZERO
 	if _using_mouse and camera != null:
 		var mouse := get_viewport().get_mouse_position()
-		var origin := camera.project_ray_origin(mouse)
+		var origin := camera.global_position if camera.projection == Camera3D.PROJECTION_PERSPECTIVE else camera.project_ray_origin(mouse)
 		var normal := camera.project_ray_normal(mouse)
 		_target = AttackTargeting.pick_under_cursor(get_tree(), origin, normal, cursor_margin)
 		if _target == null:

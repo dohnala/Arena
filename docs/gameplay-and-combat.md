@@ -51,6 +51,13 @@ eligible press. Rolls, charge travel and airborne leaps remain committed.
 
 A roll has **no invulnerability**: `take_damage()` doesn't check it.
 
+On entry to the rendered Dash animation, PlayerModel plays one of the three
+approved roll sounds (D1–D3). It independently adds R1 or R2 on 40% of rolls.
+The two pools avoid immediate repeats. The 24 kHz mono breaths include the
+audition's 40 ms lead-in and sit 4 dB below movement. Tune `roll_volume_db`,
+`roll_exertion_volume_db` and `roll_exertion_chance` on PlayerModel. Each client
+chooses locally, outside simulation and input replay. The server stays silent.
+
 Nonlethal damage layers the upper-body rotation changes from `reaction_hit_small`
 over the current action. PlayerModel's `hit_reaction_speed` defaults to 1.35×
 (about 0.52 s). `hit_reaction_strength` scales the rotation to 115% while idle
@@ -70,6 +77,25 @@ choosing targets and applying hits. Surviving players can still draw aggro.
 
 ### Primary attack (Cinder Slash)
 
+Each rendered Warrior plays one 3D blade sweep when the clip crosses its first
+sword trail start, including on misses. The existing attack count guard prevents
+prediction replay from restarting it. Headless runs create no audio player.
+Tune `swing_volume_db` on PlayerModel. Each clip has its own randomizer that
+avoids immediate repeats. Enemy contact plays separately on confirmed wounds.
+
+PlayerModel rolls once per rendered primary wind-up, including misses. Forehand
+and backhand share D1–D4 at 35% per swing. Both spins share F1 and F3 at 85%.
+F2 was rejected. Each pool avoids consecutive repeats per Warrior. The voice
+starts up to 80 ms before the blade sound, clamped to the start of the clip.
+Tune `slash_exertion_chance`, `spin_exertion_chance`, `exertion_lead` and
+`exertion_volume_db` on PlayerModel. Each client chooses locally for all
+visible Warriors. Prediction replay uses the same count guard as blade audio.
+
+The approved ElevenLabs takes in `assets/audio/warrior/` are 24 kHz mono WAVs.
+Forehands 1–3 correspond to E, E2, E3. Backhands 1–3 correspond to auditions
+**1, 4, 5** respectively. Both low and both high spins keep their audition numbers.
+The source mix targets −28 dBFS RMS for slashes and −26 for spins, as auditioned.
+
 - Combo: `attack_slash_1` → `attack_slash_2` → finisher, then from the start. Finishers are `attack_spin_low` and `attack_spin_high`, equally likely.
 - The finisher is picked by hashing the player id and attack number, not by a random generator, so every machine agrees.
 - Every clip is stretched to `attack_duration` (1 s).
@@ -88,6 +114,19 @@ choosing targets and applying hits. Surviving players can still draw aggro.
 
 ### Special attack (Ground Slam)
 
+Cataclysm (audition 3) uses stereo 24 kHz WAVs in `assets/audio/warrior/`.
+Every leap starts `slam_flight` and one of `slam_g1`, `slam_g2` or `slam_g3`
+on the first rendered frame. Each Warrior avoids consecutive repeats locally.
+G1 and G2 include 360 ms of lead-in and G3 includes 260 ms so all three
+peak during the downswing. F1 remains a primary finisher. Both sounds follow the
+Warrior. `slam_landing` plays at the floor cracks and stays there through
+recovery cancels. Its boot contact leads the sword strike by 31 ms. If a
+buffered action skips the contact frame, the pending landing plays on exit.
+This layer includes both B and C, the blade, fractures and debris. Enemy hits
+still use separate confirmed wounds. The three source files reproduce the
+audition with the landing placed at 599 ms. Tune `slam_flight_volume_db`,
+`slam_exertion_volume_db` and `slam_landing_volume_db` on PlayerModel.
+
 - `attack_jump` at 1.5× speed. The leap lands where it was aimed, up to the clip's full distance.
 - Enemies in the way don't stop it, so the player can land in a pack.
 - It hits once, at clip time 0.88 s, in a 3 m circle centred 1 m ahead.
@@ -101,6 +140,14 @@ choosing targets and applying hits. Surviving players can still draw aggro.
 
 - 8 m at 24 m/s, 5 s cooldown. Damages each enemy it passes once, within 0.4 m of the body.
 - Walls and blocking enemies stop it. It can cancel a primary attack.
+
+Each rendered Charge plays one D1–D3 rush and one C1/C2 exertion, both
+without immediate repeats. A short stop against a wall or Ravager fades the
+rush over 20 ms and plays S2. The voice finishes naturally. The Husk lets the
+Warrior through. Both enemies still play their own server-confirmed heavy
+impact. Tune `charge_volume_db`, `charge_exertion_volume_db` and
+`charge_stop_volume_db` on PlayerModel. The approved 24 kHz mono samples
+use −23 dBFS RMS for the rush, −26 for the voice and −24 for the stop.
 
 ### Aiming
 
@@ -134,6 +181,12 @@ Hits also carry a "knockback" vector. **It doesn't move anyone.** Its direction 
 - The build stores clip metadata the game relies on: `root_velocity`, `root_motion`, `root_yaw`, `strike_end`. The **server needs these too**, although it doesn't animate players.
 - Root motion runs one tick late on purpose, because the `AnimationTree` starts a clip one tick late.
 - Running speed and foot speed are matched, so feet don't slide. Re-measure `run_stride_correction` for a new body.
+- Temple footsteps use the single worn stone take C (`step_stone_c.wav`).
+  PlayerModel follows the lower ankle as weight shifts, including during
+  steered slashes. A 130 ms guard filters quick reversals. Idle, stationary
+  attacks, spins, rolls, Charge and Ground Slam suppress ordinary steps.
+  `footstep_volume_db` defaults to −14 dB on the −32 dBFS RMS sample.
+  Slight pitch and gain variation keep repeated steps quiet and varied.
 - `HandGripModifier` closes the right hand on the sword during clips with an open hand.
 
 If attack clips or wind-ups change, do this in order: rebuild the library, re-measure `AttackHits`, then run
@@ -249,12 +302,12 @@ Stage 3 defaults are provisional. Tune the inherited inspector properties and th
   by 2.2 s. The Landing group sets fracture radius (2.15 m) and rock count (16)
   independently of damage. The Warrior's glowing cracks stay separate.
 - At zero health, disable collision and targeting immediately and play Die. Halfway
-  through the clip (2.3 s of 4.6 s), the fissures go dark and the shared black ash
+  through the clip (2.3 s of 4.6 s), the shared black ash
   dissolve starts. The body keeps settling as it crumbles over 1.4 s.
   The ash covers the prone mesh 2.1 m behind the feet, up to 1.2 m above the floor.
   Recheck these bounds if the model scale or Die clip changes. Wave spawning remains disabled.
-- On rendered clients and offline, the Fissures group controls resting energy (1.5), extra
-  pulse energy (3.5, or zero for steady light) and the 2.4 s heartbeat period.
+- Fissure emission is disabled for review. In Fissures, restore ember energy to 1.5
+  and pulse energy to 3.5 for the previous glow with its 2.4 s heartbeat.
   Settings apply when Ravager spawns. The additive pass uses the orange paint
   in the existing albedo. It stays on the base material so BodyDissolve can replace
   and restore the whole surface override. No gameplay timing depends on the pulse.
@@ -283,6 +336,23 @@ While emerging it can't act, be hit or be targeted.
 3. Run the AI on the server only and sync as described in [multiplayer.md](multiplayer.md#enemies).
 4. Reuse `EnemyBody` for compatible humanoids. Discuss changes to the Husk's behaviour first.
 
+## Camera impact
+
+Tune Camera Impact on Main → Camera. Set `impact_intensity` to zero to disable.
+Each preset sets peak displacement in the camera plane and time to settle.
+
+| Trigger | Peak (m) | Duration (ms) |
+|---|---:|---:|
+| Slash contact, alternating sides | 0.022 | 50 |
+| Spin contact | 0.055 | 80 |
+| First charge hit | 0.075 | 100 |
+| Damage received | 0.070 | 100 |
+| Ground Slam landing, even on a miss | 0.115 | 150 |
+
+The strongest active impulse wins. Offsets decay with a small rebound and leave
+follow position and dead zones unchanged. Perspective cursor rays start at the
+unshifted camera position. Only the local player's model triggers landing feedback.
+
 ## Effects
 
 Effects are visual only, run separately on every machine and switch themselves off on the headless server.
@@ -297,9 +367,27 @@ Effects are visual only, run separately on every machine and switch themselves o
 | `BodyDissolve` | Death (`ashen`, black ash) and spawning (glowing edge) |
 | `SpawnRift` | A spawn's rune circle with closing rings |
 
+Each confirmed wound plays a spatial impact at the wound height, even on a
+killing blow. The Temple Husk uses wet cuts and the Ravager uses steel clashes.
+The server's heavy flag selects the heavier sound at 300 kg·m/s, covering
+finishers, Ground Slam and Charge. Misses play only the swing. Each contact
+gets a separate voice that frees itself on completion. Tune `impact_volume_db`
+under Hits per enemy. The four approved Round 4 mono WAVs in
+`assets/audio/warrior/` use −25 dBFS RMS for light hits and −22 for heavy.
+
+Enemy hit flashes use the existing confirmed wound event. Under Hits on either enemy,
+adjust `hit_flash_duration` (0.1 s) and `hit_flash_intensity` (1.0, zero disables).
+Both bodies flash dark red. Sword cuts stay lit independently of fissure emission.
+Heavy hits raise the peak by 30%. Overlapping pulses share the strongest peak.
+Death clears the flash before the dissolve. No flash runs on the headless server.
+
 Sword trails follow baked arcs, not the blade, so hand jitter doesn't show.
 
 ## HUD
+
+Local health loss triggers a dark red damage vignette below the HUD. A new hit
+restarts the smooth 267 ms fade at 88% opacity. Initial health and healing do
+not trigger it. Tune PlayerHealthHud's vignette_duration and vignette_opacity.
 
 Death cancels ability button shakes and bounces. Tooltips remain available.
 

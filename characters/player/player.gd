@@ -20,6 +20,10 @@ extends CharacterBody3D
 ## connected and visible but stop simulating and cannot be targeted.
 ## Each enemy hit sends its own world-space spray direction to current viewers.
 
+## Confirm contact once per swing or charge. Only the owner receives feedback.
+enum Impact { SLASH, FINISHER, CHARGE, DAMAGE, SLAM }
+signal impact_confirmed(kind: Impact, direction: Vector3)
+
 ## Every Player is in this group.
 const GROUP := &"players"
 ## Physics layer of players (bit 2), apart from the level's (bit 1), so
@@ -355,7 +359,22 @@ func take_damage(amount: float, blow := Vector3.ZERO) -> void:
 			for viewer: Player in get_tree().get_nodes_in_group(GROUP):
 				if not viewer.is_local():
 					_rpc_blood.rpc_id(viewer.get_peer_id(), blow)
+	_confirm_impact(Impact.DAMAGE, blow)
 	health -= amount
+
+
+## Server only. Cosmetic cues can be lost without delaying later gameplay events.
+func _confirm_impact(kind: Impact, direction: Vector3) -> void:
+	if is_local():
+		_rpc_impact(kind, direction)
+	elif Network.is_online():
+		_rpc_impact.rpc_id(get_peer_id(), kind, direction)
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _rpc_impact(kind: Impact, direction: Vector3) -> void:
+	if is_local():
+		impact_confirmed.emit(kind, direction)
 
 
 ## Anchor to the rendered chest, including prediction smoothing. Separate
@@ -684,6 +703,8 @@ func _apply_charge_hits(from: Vector3, to: Vector3) -> void:
 		at.y = 0
 		var closest := Geometry3D.get_closest_point_to_segment(at, from, to)
 		if closest.distance_to(at) <= AttackTargeting.radius_of(enemy) + _body_radius() + charge_hit_margin:
+			if _charge_hits.is_empty():
+				_confirm_impact(Impact.CHARGE, charge_direction)
 			_charge_hits[enemy] = true
 			# Along the charge, and partly aside off its path (parting).
 			var aside := at - closest
@@ -962,6 +983,12 @@ func _apply_attack_hits(from: float, to: float) -> void:
 			continue  # Window not open during this tick.
 		for enemy in AttackHits.enemies_in_sector(get_tree(), global_position, attack_direction, get_primary_attack_distance(), hit[2], hit[3]):
 			if not _hit_enemies[i].has(enemy):
+				if _hit_enemies[i].is_empty():
+					var side := attack_direction.cross(Vector3.UP)
+					if combo_step == COMBO_FINISHER:
+						_confirm_impact(Impact.FINISHER, attack_direction)
+					else:
+						_confirm_impact(Impact.SLASH, -side if combo_step == COMBO_OPENER else side)
 				_hit_enemies[i][enemy] = true
 				_blade_hit(enemy, global_position, knockback, clip, i)
 
