@@ -45,7 +45,7 @@ Earlier settings caused health bars to jitter and the camera to jump with attack
 
 Liked:
 
-- Effects that start at the right moment, such as the charge flame only once the sword points forward.
+- Effects that start at the right moment, such as the charge wake only once the sword points forward.
 - Subtle dust, small sharp particles, variation in size and colour.
 - Trails with even, circular curves.
 

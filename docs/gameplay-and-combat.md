@@ -541,7 +541,7 @@ Effects are visual only, run separately on every machine and switch themselves o
 
 | Effect | Trigger |
 |---|---|
-| `SwordEmbers` along `SwordArcs` | Each swing and the slam's downswing |
+| `SwordFx` along `SwordArcs` | Swings and the slam's downswing default to Silver Edge |
 | `ChargeFx`, `ChargeGhosts`, `DustPuffs` | During the charge |
 | `GroundCracks`, `ImpactSparks`, `DustPuffs` | The slam landing |
 | `IchorSpray` | A husk is hit (the server sends direction, height and strength) |
@@ -571,7 +571,20 @@ Both bodies flash dark red. Sword cuts stay lit independently of fissure emissio
 Heavy hits raise the peak by 30%. Overlapping pulses share the strongest peak.
 Death clears the flash before the dissolve. No flash runs on the headless server.
 
-Sword trails follow baked arcs, not the blade, so hand jitter doesn't show.
+Sword trails use baked arcs to keep hand jitter out of the trail history. Silver Edge and
+the tinted enchantment fit the leading edge to the posed sword just before drawing (tip at
+1.14 m, not the 1.5 m flame extension). The correction fades into the baked curve
+and holds on release. Both materials are procedural in `sword_air.gdshader`. The
+blade quad sits 8.5 cm towards the camera to cover the steel while retaining depth
+testing. Both surfaces use layered noise. SILVER keeps a bright rim only on the
+ribbon. The blade has faint graphite wisps with noise-driven opacity, slightly
+stronger on the charge wake.
+`PlayerModel.trail_style` defaults to SILVER. ENCHANTED uses the configured tint.
+EMBERS restores the original fire particles for swings, slam and charge. RIBBON
+selects the older flame ribbon. Charge uses the same style and stretches the
+blade effect along the thrust. Blade and charge noise travel from grip to tip
+at 0.48 blade lengths/s (`flow_speed`). Ghosts and dust are independent.
+Upgrade selection is still unimplemented.
 
 ## HUD
 

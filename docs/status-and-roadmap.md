@@ -119,7 +119,7 @@ Today players can't damage each other, because attacks only look for enemies.
 | Aiming | Mouse targeting and gamepad aim assist; attacks stop at striking distance |
 | Damage | Per-clip hit windows and arcs, whole-number damage rolled by the server |
 | Animation | Warrior with retargeted Mixamo clips, shortened wind-ups, root motion and rotation, stride matching |
-| Player effects | Ember sword trails, charge embers, ghosts and dust, ground cracks, sparks and dust on the slam |
+| Player effects | Silver Edge ribbon and faint graphite blade wisps by default. Original fire trails remain available via TrailStyle.EMBERS. Charge ghosts and dust, ground cracks, sparks and dust on the slam |
 | Temple Husk | Idle, chase, scream, run, two attacks, staggers, navigation, network sync |
 | Husk effects | Ichor spray and floor stains, death into black ash, rune-circle spawn |
 | Enemy waves | Timed spawner with a cap, visible to late joiners |

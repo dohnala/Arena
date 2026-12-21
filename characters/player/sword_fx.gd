@@ -1,6 +1,9 @@
 class_name SwordFx
 extends Node3D
-## Fire effect of the sword swings: a flaming trail left behind by the blade.
+## Silver and enchanted swings join the posed blade to a smooth baked tail.
+## Only the leading section follows the hand so jitter never enters the history.
+## Enchanted blades carry a narrow noise-driven aura even between attacks. The legacy flame
+## ribbon keeps its own texture mapping and taper.
 ## PlayerModel turns it on (set_active()) during each attack's hit windows
 ## (AttackHits), so it shows exactly when the sword deals damage.
 ##
@@ -14,6 +17,14 @@ extends Node3D
 ## machine draws it from the animation it plays. Off on the headless server.
 
 const TRAIL_SHADER := preload("res://assets/shaders/sword_trail.gdshader")
+const ARC_SHADER := preload("res://assets/shaders/sword_air.gdshader")
+const BLADE_TIP := 1.14 # m from grip, before the flame extension
+var _crescent := false
+var _head_shift := Vector3.ZERO
+var _head_stretch := Vector3.ZERO
+var _flame: ShaderMaterial
+var _arc_material: ShaderMaterial
+var _aura: MeshInstance3D
 const TRAIL_TEXTURE := preload("res://assets/vfx/sword_trail.png")
 ## Second pass: a dark border around the flame (the texture's alpha).
 const BORDER_SHADER := preload("res://assets/shaders/sword_trail_border.gdshader")
@@ -83,6 +94,7 @@ func _ready() -> void:
 		set_process(false)
 		return
 	_sword = get_node_or_null(sword_path)
+	RenderingServer.frame_pre_draw.connect(_fit_blade)
 	# The blade is recorded once its skeleton has been posed for this frame:
 	# read earlier (in _process), it would be a frame behind, which at the
 	# speed of a slam leaves the trail's front a metre short of the blade.
@@ -104,7 +116,36 @@ func _ready() -> void:
 	border.set_shader_parameter(&"trail_texture", TRAIL_TEXTURE)
 	material.next_pass = border
 	_trail.material_override = material
+	_flame = material
 	add_child(_trail)
+
+
+func configure_arc(enabled: bool, tint: Color, silver: bool) -> void:
+	if not _trail:
+		return
+	_crescent = enabled
+	if not _arc_material:
+		_arc_material = ShaderMaterial.new()
+		_arc_material.shader = ARC_SHADER
+	_arc_material.set_shader_parameter(&"tint", tint)
+	_arc_material.set_shader_parameter(&"silver", silver)
+	_trail.material_override = _arc_material if enabled else _flame
+	if enabled and _sword:
+		if not _aura:
+			_aura = MeshInstance3D.new()
+			var quad := QuadMesh.new()
+			quad.size = Vector2(0.34, 1.24)
+			_aura.mesh = quad
+			_aura.position.y = 0.7
+			_aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_aura.material_override = ShaderMaterial.new()
+			_aura.material_override.shader = ARC_SHADER
+			_aura.material_override.set_shader_parameter(&"aura", true)
+			_sword.add_child(_aura)
+		_aura.material_override.set_shader_parameter(&"tint", tint)
+		_aura.material_override.set_shader_parameter(&"silver", silver)
+	if _aura:
+		_aura.visible = enabled
 
 
 ## Starts (true) or stops (false) burning: the trail grows while active and
@@ -138,7 +179,14 @@ func _update() -> void:
 			_records.append([grip * Vector3(0, blade_start, 0), grip * Vector3(0, blade_end, 0), _time])
 	while not _records.is_empty() and _time - _records[0][2] > trail_lifetime:
 		_records.pop_front()
-	_rebuild()
+	if not _crescent or not _active or not _sword:
+		_rebuild()
+
+
+func _fit_blade() -> void:
+	# Both the animation and bone attachment must have finished for this frame.
+	if _crescent and _active and _sword and not get_tree().paused:
+		_rebuild()
 
 
 ## Rebuilds the ribbon from the records, oldest to newest (turned to the
@@ -148,7 +196,8 @@ func _rebuild() -> void:
 	if _records.size() < 2:
 		return
 	var camera := get_viewport().get_camera_3d()
-	_has_eye = face_camera and camera != null
+	# Keep the long, ragged edge on the baked tip even for reversed swings.
+	_has_eye = not _crescent and face_camera and camera != null
 	if _has_eye:
 		_eye = camera.global_position
 	_last_side = Vector3.ZERO
@@ -159,6 +208,20 @@ func _rebuild() -> void:
 		for s in steps:
 			sections.append(_section(i, float(s) / steps))
 	sections.append(_section(count - 2, 1.0))
+	if _crescent and _active and _sword:
+		var grip := _sword.global_transform
+		var hilt := grip * (Vector3.UP * blade_start)
+		var tip := grip * (Vector3.UP * BLADE_TIP)
+		var head: Dictionary = sections[-1]
+		_head_shift = (tip + hilt) * 0.5 - head.middle
+		_head_stretch = (tip - hilt) * 0.5 - head.to_tip
+	if _crescent:
+		# Keep the last correction through fade-out instead of snapping back.
+		var newest: float = sections[-1].fresh
+		for section: Dictionary in sections:
+			var weight := smoothstep(newest - 0.5, newest, section.fresh)
+			section.middle += _head_shift * weight
+			section.to_tip += _head_stretch * weight
 	# The flame along the trail, by distance back from the front (the blade):
 	# at its own proportions it's `full` long; a shorter trail shows all of it
 	# scaled down (narrower too), a longer one only its newest `full` metres.
@@ -169,6 +232,8 @@ func _rebuild() -> void:
 		back[k] = back[k + 1] + sections[k].middle.distance_to(sections[k + 1].middle)
 	var aspect := float(TRAIL_TEXTURE.get_width()) / TRAIL_TEXTURE.get_height() * TEXTURE_SPAN
 	var full: float = sections[n - 1].half * 2.0 * aspect * flame_length
+	if _crescent:
+		full = sections[n - 1].half * 7.0
 	var shown := minf(back[0], full)
 	if shown <= 0.0:
 		return
@@ -184,7 +249,9 @@ func _rebuild() -> void:
 		x.u = clampf(1.0 - back[k] / shown, 0.0, 1.0)
 		# Scaled down with a short flame, and narrowing to a point at the sword.
 		var width := shown / full
-		if taper > 0.0:
+		if _crescent:
+			width = 1.0
+		elif taper > 0.0:
 			width *= sqrt(clampf((1.0 - x.u) / taper, 0.0, 1.0))
 		widths[k] = width
 		# Where a turn is tighter than the trail is wide, the inner edge is

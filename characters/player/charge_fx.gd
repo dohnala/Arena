@@ -1,7 +1,7 @@
 class_name ChargeFx
 extends Node3D
-## Flame around the sword while the player charges. With use_embers (the
-## default), flame wisps (SwordEmbers, like the swings' trail) start at the
+## Charge stretches the blade smoke (graphite by default) along the aimed thrust.
+## Legacy fire styles retain their original effects. With use_embers, wisps start at the
 ## fiery point ahead of the tip and part to both sides as the player rushes
 ## through them, flowing around the sword and body like air, burning out
 ## into smoke. Otherwise one card laid along
@@ -64,6 +64,8 @@ var _lit := false
 var _strength := 0.0
 var _embers: SwordEmbers
 var _embers_lit := false
+var _wake: ShaderMaterial
+var _use_wake := false
 
 
 func _ready() -> void:
@@ -71,6 +73,9 @@ func _ready() -> void:
 		set_process(false)
 		return
 	_sword = get_node_or_null(sword_path)
+	_wake = ShaderMaterial.new()
+	_wake.shader = SwordFx.ARC_SHADER
+	_wake.set_shader_parameter(&"thrust", true)
 	_flame = MeshInstance3D.new()
 	_flame.top_level = true
 	_flame.mesh = QuadMesh.new()
@@ -103,6 +108,21 @@ func _ready() -> void:
 		_skeleton.skeleton_updated.connect(_place)
 
 
+func configure_trail(enabled: bool, tint: Color, silver: bool) -> void:
+	if not _wake:
+		return
+	_use_wake = enabled
+	_wake.set_shader_parameter(&"tint", tint)
+	_wake.set_shader_parameter(&"silver", silver)
+	_flame.material_override = _wake if enabled else _material
+	if _embers:
+		_embers.stop()
+		_embers.visible = not enabled
+		_embers.emitting = not enabled
+		_flame.visible = enabled and _strength > 0.0
+	_place()
+
+
 ## Starts (true) or stops (false) burning.
 func set_active(value: bool) -> void:
 	_active = value
@@ -124,20 +144,28 @@ func _process(delta: float) -> void:
 		_place()
 
 
-## Lays the flame along the blade as it is now.
+## A final skeleton update can arrive after the arena leaves the tree.
 func _place() -> void:
-	if _embers:
+	if not is_inside_tree():
+		return
+	if _embers and not _use_wake:
 		if _embers_lit and _sword != null:
 			_embers.flow(_sword.global_transform * Vector3(0, tip, 0), ember_spread, ember_slow, ember_size)
 		else:
 			_embers.stop()
 		return
+	if _strength <= 0.0:
+		_flame.visible = false
+		return
 	var camera := get_viewport().get_camera_3d()
-	_flame.visible = _strength > 0.0 and _sword != null and camera != null
+	_flame.visible = _sword != null and camera != null
 	if not _flame.visible:
 		return
-	_material.set_shader_parameter(&"strength", _strength)
-	_border.set_shader_parameter(&"strength", _strength)
+	if _use_wake:
+		_wake.set_shader_parameter(&"strength", _strength)
+	else:
+		_material.set_shader_parameter(&"strength", _strength)
+		_border.set_shader_parameter(&"strength", _strength)
 	var grip := _sword.global_transform
 	var point := grip * Vector3(0, tip, 0)
 	var blade := grip * Vector3(0, 1.14, 0) - grip.origin

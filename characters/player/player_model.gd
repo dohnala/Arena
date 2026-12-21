@@ -1,5 +1,6 @@
 class_name PlayerModel
 extends Node3D
+## Silver Edge is the neutral default for swings, slam and charge.
 ## Six temple steps follow rendered foot plants without immediate repeats, even during steered slashes.
 ## Play one blade sweep as the rendered primary swing enters its trail window,
 ## even on misses. Replay protection comes from set_attack's count guard.
@@ -80,9 +81,18 @@ var _draw_velocity := Vector3.ZERO
 
 ## How the sword trail is drawn along each swing's arc. EMBERS: flame
 ## wisps burning out into smoke, like a swung torch (SwordEmbers). RIBBON:
-## the older flame ribbon (SwordFx).
-enum TrailStyle { EMBERS, RIBBON }
-@export var trail_style := TrailStyle.EMBERS
+## the older flame ribbon. SILVER and ENCHANTED share a torn crescent.
+enum TrailStyle { EMBERS, RIBBON, ENCHANTED, SILVER }
+@export var trail_style := TrailStyle.SILVER:
+	set(value):
+		trail_style = value
+		_apply_trail_style()
+
+## Colour of the bright seams and blade aura in ENCHANTED mode.
+@export_color_no_alpha var enchantment := Color.RED:
+	set(value):
+		enchantment = value
+		_apply_trail_style()
 
 ## True while the player dashes (set by Player); plays the roll.
 var dashing := false:
@@ -335,6 +345,7 @@ func _ready() -> void:
 	_embers = SwordEmbers.new()
 	_embers.name = &"SwordEmbers"
 	add_child(_embers)
+	_apply_trail_style()
 	_reaction = HitReaction.new()
 	_body.get_node("%GeneralSkeleton").add_child(_reaction)
 	_reaction.setup(_tree.get_animation(&"sword/reaction_hit_small"))
@@ -677,8 +688,7 @@ func _process(delta: float) -> void:
 	_update_sword_fx(delta)
 	_twist.time = maxf(0.0, _swing_time)
 	_twist.weight = _leg_weight if attacking else 0.0
-	# The charge burns the sword, leaves afterimages and kicks up dust while
-	# it lasts.
+	# Charge draws the selected sword wake alongside its ghosts and dust.
 	_charge_fx.set_active(charging)
 	_charge_ghosts.set_active(charging)
 	_charge_dust.set_active(charging)
@@ -927,13 +937,24 @@ func _update_charge_audio() -> void:
 			_charge_stop.play()
 
 
-## Burns the trail (trail_style) along the arc burning now, if any.
+func _apply_trail_style() -> void:
+	if not _embers:
+		return
+	_embers.emitting = trail_style == TrailStyle.EMBERS
+	var silver := trail_style == TrailStyle.SILVER
+	var use_arc := silver or trail_style == TrailStyle.ENCHANTED
+	var tint := Color.WHITE if silver else enchantment
+	_sword_fx.configure_arc(use_arc, tint, silver)
+	_charge_fx.configure_trail(use_arc, tint, silver)
+
+
+## Draw the selected trail along the active swing.
 ## `limit_folds`: the ribbon's (see SwordFx).
 func _burn_trail(limit_folds: bool) -> void:
 	var burning := not _arc.is_empty()
 	if burning:
 		_sword_fx.limit_folds = limit_folds
-	_sword_fx.set_active(burning and trail_style == TrailStyle.RIBBON)
+	_sword_fx.set_active(burning and trail_style != TrailStyle.EMBERS)
 	if burning and trail_style == TrailStyle.EMBERS:
 		_embers.sweep(_arc_edges(), _arc.inner / _arc.outer)
 	else:
