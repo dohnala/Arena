@@ -12,7 +12,14 @@ class_name GameInfo
 ## Protocol 38 adds the Warrior pain tier to Player._rpc_blood.
 ## Protocol 39 adds the Ravager aggro roar event for current viewers.
 ## Protocol 40 replaces the roar RPC with the synchronized Ravager roar clip.
-const PROTOCOL_VERSION := 40
+## Protocol 41 delivers per-target damage numbers to the attacking player.
+## Protocol 42 removes teammate blocking from server movement and client prediction.
+## Protocol 43 stops predicted and authoritative Charges on first collision.
+## Protocol 44 shortens Roll distance and duration for movement prediction.
+## Protocol 45 appends the preserved combo step and post-roll window to simulation state.
+## Protocol 46 replaces the enemy debug tint with its normalized poise.
+## Protocol 47 appends stagger to the replicated Ravager clip list.
+const PROTOCOL_VERSION := 47
 
 
 static func get_game_name() -> String:

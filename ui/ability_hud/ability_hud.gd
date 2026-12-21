@@ -9,6 +9,8 @@ extends CanvasLayer
 ## seconds left in the middle; the icon flashes when it's ready again. Pressing an ability gives
 ## its slot a small bounce, or a shake while it's still on cooldown.
 ## Death stops press feedback but leaves tooltip inspection available.
+## Damage rows show the actual hit range and any nonstandard percentage of base damage.
+## Charge shows the full range across distances and only the maximum multiplier.
 ##
 ## Tooltips (AbilityTooltip): hovering an ability with the mouse shows its
 ## tooltip above it. On a gamepad, ability_info (the touchpad) opens the
@@ -35,15 +37,15 @@ const ABILITIES := [
 	{"action": "attack_charge", "icon": preload("res://assets/ui/hud/warrior_attack_charge.png"),
 		"cooldown_left": "charge_cooldown_left", "zoom": 1.6, "offset": Vector2.ZERO,
 		"name": "Blazing Charge", "stat": &"cooldown",
-		"description": "Charge [b]{charge_distance} m[/b] forward wreathed in flame, dealing [b]{damage}[/b] damage to every enemy in your path."},
+		"description": "Charge [b]{charge_distance} m[/b] forward, striking every enemy in your path. Damage increases with distance travelled.\n[b]Damage:[/b] {charge_damage}"},
 	{"action": "attack_primary", "icon": preload("res://assets/ui/hud/warrior_attack_primary.png"),
 		"cooldown_left": "", "zoom": 1.6, "offset": Vector2.ZERO,
 		"name": "Cinder Slash", "stat": &"attack_speed",
-		"description": "Two quick slashes and a spinning finisher, each dealing [b]{damage}[/b] damage to enemies within [b]{primary_reach} m[/b]."},
+		"description": "Slash twice, then spin to hit all enemies within [b]{primary_reach} m[/b].\nEach slash: {slash_damage}\nFinisher: {finisher_damage}"},
 	{"action": "attack_special", "icon": preload("res://assets/ui/hud/warrior_attack_special.png"),
 		"cooldown_left": "special_cooldown_left", "zoom": 1.6, "offset": Vector2.ZERO,
 		"name": "Ground Slam", "stat": &"cooldown",
-		"description": "Leap forward and slam the ground, dealing [b]{damage}[/b] damage to all enemies within [b]{special_radius} m[/b] of the impact."},
+		"description": "Leap forward and strike all enemies within [b]{special_radius} m[/b] of landing.\nDamage per enemy: {slam_damage}"},
 	{"action": "dash", "icon": preload("res://assets/ui/hud/warrior_dash.png"),
 		"cooldown_left": "dash_cooldown_left", "zoom": 1.6, "offset": Vector2.ZERO,
 		"name": "Roll", "stat": &"cooldown",
@@ -215,15 +217,32 @@ func _fill_tooltip(index: int) -> void:
 
 ## The player's numbers the descriptions use.
 func _numbers() -> Dictionary:
-	var low := mini(_player.base_damage_min, _player.base_damage_max)
-	var high := maxi(_player.base_damage_min, _player.base_damage_max)
 	return {
-		"damage": str(low) if low == high else "%d–%d" % [low, high],
+		"slash_damage": _damage_text(Player.Impact.SLASH),
+		"finisher_damage": _damage_text(Player.Impact.FINISHER),
+		"charge_damage": _damage_text(Player.Impact.CHARGE),
+		"slam_damage": _damage_text(Player.Impact.SLAM),
 		"charge_distance": _number(_player.charge_distance),
 		"primary_reach": _number(_player.get_primary_attack_distance()),
 		"special_radius": _number(_player.get_special_attack_distance()),
 		"dash_distance": _number(_player.get_dash_distance()),
 	}
+
+
+func _damage_text(kind: Player.Impact) -> String:
+	var bounds := _player.get_damage_range(kind)
+	var percent := _player.get_damage_percent(kind, _player.charge_distance)
+	if kind == Player.Impact.CHARGE:
+		bounds.y = _player.get_damage_range(kind, _player.charge_distance).y
+	var amount := str(bounds.x) if bounds.x == bounds.y else "%d–%d" % [bounds.x, bounds.y]
+	if kind == Player.Impact.CHARGE:
+		return "%s per enemy (up to [b]%d%%[/b] of base)" % [amount, percent]
+	var result := "[b]%s[/b]" % amount
+	if kind == Player.Impact.SLASH or kind == Player.Impact.FINISHER:
+		result += " damage"
+	if percent != 100:
+		result += " ([b]%d%%[/b] of base)" % percent
+	return result
 
 
 ## `value` with at most one decimal (8, 2.3).

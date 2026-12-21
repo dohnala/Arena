@@ -4,6 +4,7 @@
 [ext_resource type="PackedScene" uid="uid://bes46ccaocs3d" path="res://levels/ancient_temple/ancient_temple.tscn" id="3_h2yge"]
 [ext_resource type="Script" path="res://main.gd" id="4_main"]
 [ext_resource type="Script" path="res://multiplayer/game/player_spawner.gd" id="5_spawner"]
+[ext_resource type="Script" path="res://ui/damage_numbers.gd" id="6_numbers"]
 
 [node name="Main" type="Node" unique_id=471979406]
 script = ExtResource("4_main")
@@ -17,3 +18,9 @@ script = ExtResource("5_spawner")
 [node name="Camera" parent="." unique_id=485490524 instance=ExtResource("3_camera")]
 
 [node name="AncientTemple" parent="." unique_id=1668085404 instance=ExtResource("3_h2yge")]
+
+[node name="CombatText" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="Numbers" type="Node2D" parent="CombatText"]
+script = ExtResource("6_numbers")

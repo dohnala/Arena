@@ -1,13 +1,33 @@
 # Vision, status and roadmap
 
-Development snapshot on 2026-12-19, game version 0.2.0, network protocol 40.
+Development snapshot on 2026-12-20, game version 0.2.0, network protocol 47.
 Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
 ## The game
 
 **Phase 4 complete.** Camera impacts, enemy flashes, the player damage vignette
 and combat audio for the Warrior, Temple Husk and Ravager are implemented.
-The temple still uses the single-Ravager audio test layout. Phase 5 is undecided.
+
+**Phase 5A combat audit.** The temple has one Temple Husk at (6, 0, 2) and
+one Ravager at (2, 0, −6). Waves remain disabled.
+
+Ten fixed 60 FPS offline runs used held primary from spawn with scripted aim at
+the Husk, then the Ravager. No movement input, rolls or abilities. Attack lunges
+remained active. All ten cleared in 18.18–20.18 s with 2–19 of 50 HP remaining.
+This tests the cost of ignoring defense with accurate aim in this encounter only.
+At baseline all four damaging moves rolled 2–3 per target. The two spins cover 360 degrees.
+At two walls, Charge travelled about 1 cm with no hit and spent its 5 s cooldown.
+A similarly short Charge against the Ravager dealt damage.
+
+**Phase 5B.1 approved.** Slash, finisher, Charge and Ground Slam now
+use 100%, 160%, 200% and 300% of base damage respectively. Tooltips show the
+resulting per-target ranges. Repeating the ten held-primary trials yielded ten
+clears averaging 15.02 s and 22.7 HP remaining. Attack cadence, cooldowns,
+enemy health and stagger strengths are unchanged.
+
+**Phase 5B.1a approved.** Outgoing damage numbers pop above
+each enemy's health bar and fade independently. Only the attacker sees them.
+**Phase 5B.1b approved.** Overlapping numbers separate and passed local multiplayer checks.
 
 **Temporary offline pause.** P pauses `main.tscn` run offline and shows "Paused";
 P resumes (`OfflinePause`). Online, P does nothing. A pause menu for keyboard and
@@ -50,8 +70,6 @@ It falls with `die_forward` or `die_backward` by the killing blow's direction, t
 dissolves halfway through the fall with the whoosh.
 **Husk sword impacts per attack** (protocol 37): slash light 4, finisher jump 4, Ground
 Slam jump 1, Charge heavy 4, plus the killing-blow layer overkill 2.
-For audio testing the level has one Ravager at (2, 0, −6) and no Husks.
-The original (−2, 0, −10) clipped the raised head at the top of the opening view.
 **Phase 4C.8 approved.** Six worn stone steps without immediate repeats, about 15 dB below combat.
 **Phase 4C.9 approved.** Warrior small pain S1/S2 at 65%, heavy H1/H2 and
 death D1/D2 at 100%. Protocol 38 carries pain severity on confirmed hits.
@@ -148,7 +166,6 @@ attributes/buffs/debuffs, automated tests, continuous integration.
 
 | Bug | Evidence | Where |
 |---|---|---|
-| Repeated light Husk stagger can miss its recoil and grunt on clients | Reported during Phase 4D.4 | `enemies/temple_husk/temple_husk.gd` |
 | `!is_inside_tree()` error when the server quits and the local player is removed | Seen in a test; harmless so far | `camera/camera_follow.gd`, `_process()` |
 
 ## Technical debt and risks
@@ -184,6 +201,94 @@ on all nonlethal heavy hits, with about ±2.5% pitch variation.
 across Ravager deaths. Both enemies now use EnemyBody's kill and dissolve sounds.
 
 ## Next steps
+
+Phase 5B.2a approved. At 60 Hz a sustained combo takes 108 ticks
+(34 after each slash and 40 after either spin). Clip playback is unchanged.
+Phase 5B.2b approved. The last swing restores steering speed over 150 ms
+from its chain point.
+
+Phase 5B.2c validation found two issues addressed in 5B.2d and 5B.2e. Rendered keyboard/mouse and
+controller input tests chained through both slashes, spin, Slam, roll and
+buffered Charge, then resumed held primary and returned to locomotion on release.
+The ten 60 FPS held-primary trials above now averaged 14.07 s and 26.7 HP.
+In a separate comparison (seeds 4720–4729, same encounter, varying only
+slash_chain_ratio), 1.0 averaged 15.61 s and 19.3 HP versus 13.97 s and
+27.8 HP at 0.85. All cleared. The Husk reached its attack hit moment in
+7/10 versus 0/10 trials. Stagger entries rose from one to two per trial.
+A trace showed two finishers restarting the opening scream after stagger,
+outside the wind-up interrupt budget.
+
+Phase 5B.2d approved. Close or fast approaches skip both enemy
+introductions. Each enemy gets one chance and the world spaces cries by 12 s.
+An interrupted scream no longer restarts. At the solo spawn both enemies
+skip their introductions. Repeating seeds 4720–4729 yielded ten clears and
+25.1 HP remaining on average. The Husk still reached its hit moment in 0/10.
+In a trace, a heavy hit staggered it while idle, then a later spin interrupted
+its attack. No stagger changes made.
+
+Phase 5B.2e approved. Warriors pass through teammates on both
+server and clients. The close-following and three-player crossing checks
+passed with protocol 42 (see multiplayer.md).
+
+Phase 5B.3 approved as an audit only. With the Ravager disabled (60 FPS, seeds 4720–4724),
+held primary killed the 20 HP Husk in 4.32–4.82 s from spawn before its first
+strike. A temporary 100 HP control reached 1–2 strikes in 12 s under the same
+pressure. Synthetic frontal heavy hits 0.9 s apart kept restarting the 1.1 s
+stagger before any attack started. This bypasses the wind-up interrupt limit.
+Suggested: retain current tuning and revisit stagger refresh for durable variants.
+
+Stated direction: build a varied, tunable enemy pool first. Players will choose
+room paths toward a boss and get a progression opportunity in each room.
+Balance encounters against expected player progression when those rooms exist.
+
+Phase 5B.4a approved. Charge uses five per-target tiers of
+120–200% by forward distance at first contact. The tooltip shows 2–6 damage
+per enemy and up to 200% of base. Blocked attempts spend the 5 s cooldown.
+Phase 5B.4b approved. Charge stops on first contact. The angled
+wall test now stops in one tick after 1.3 cm instead of sliding 11.19 m.
+Phase 5B.4c approved. All 72 distance calculations, 14
+in-level tier probes and 11 obstacle/path cases passed. A blocked Charge
+accepted a buffered retry at tick 300. Static multiplayer stops matched.
+A moving Ravager produced a temporary 0.73 m correction at 100 ms simulated
+RTT (see multiplayer.md). Deferred by the owner to a dedicated multiplayer
+phase. No gameplay changes in this audit.
+
+The current roadmap covers combat feel only. Phase 5B.5 approved as an audit
+only. Slam dealt damage on tick 37 and accepted movement or a buffered roll
+on tick 39.
+
+Phase 5B.6a approved. Roll now travels 6.5 m over 0.42 s,
+clearing 3.5 m on tick 12 and ending on tick 26 at 60 Hz. The tooltip
+shows the configured distance.
+Phase 5B.6b approved. The first 150 ms of Roll prevent damage.
+Phase 5B.6c approved. Roll preserves the earned primary combo
+step for 500 ms after recovery. Combo indicator deferred to the final UI pass.
+Dedicated Roll attack deferred. Phase 5B.6d Roll validation complete,
+awaiting review before Phase 5C group tests. See [combat feel](combat-feel.md)
+for the baseline and future critical hits, executions, elemental effects and combo UI.
+
+Phase 5B.7b approved. Shared server poise replaces the Husk's
+interrupt rules. Breaks use hit_small or hit_big with one pain grunt.
+F4 shows aligned poise and blue stagger locally. A repeat hit cannot restart a break.
+In 40 seeded solo temple trials with a stationary player holding primary and
+the Ravager disabled, the Husk damaged the player in 36 at 20 HP and all 40
+at the trial setting of 22 HP. No guaranteed strikes.
+
+Phase 5B.7c validation approved. At 60 Hz the Husk refilled after 48
+stagger ticks and could break again after 90 more. A subthreshold hit kept
+the attack active, a break cancelled it and the next attack dealt damage.
+Late clients can see health before poise. See multiplayer.md for the startup
+gap investigation. No combat tuning or protocol changes in this validation.
+
+Phase 5B.7d animation and 5B.7e Ravager poise approved.
+Ravager has 140 poise. Only Charge or Slam against a grounded Ravager can
+break it. The 1.2 s clip plays at 80% speed over the 1.5 s opening.
+F4 shows both enemy meters. Try a full primary combo, Charge and Slam.
+Phase 5B.7f approved. Ravagers show light-blue “Staggered” text at 24 px
+at 1080p. No Husk label or balance changes.
+Review Cinder Slash's base 1.5/s tooltip against the sustained 1.8 s combo.
+Temple Husk primary impacts await in-game review. Slash 1 plays C and Slash 2
+plays 3, selected by the actual swing even when another Warrior hits between them.
 
 Ravager Stage 4 still requires owner approval after each effect.
 The landing effects are approved. Ravager spawn VFX are deferred until the spawning system is decided.

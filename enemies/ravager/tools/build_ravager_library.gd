@@ -1,5 +1,5 @@
 extends SceneTree
-## Builds the Ravager's retargeted mutant library, including the stationary aggro roar.
+## Builds the Ravager's retargeted mutant library and custom in-place stagger.
 ## Run after importing the FBXs:
 ## Godot --headless --path . --script res://enemies/ravager/tools/build_ravager_library.gd
 ## The body drives horizontal jump travel and turning on the server. Keep
@@ -64,6 +64,8 @@ func _initialize() -> void:
 					var undo := Quaternion(Vector3.UP, -angle * smoothstep(0.3, 1.4, time))
 					clip.track_set_key_value(track, i, undo * clip.track_get_key_value(track, i))
 		library.add_animation(key, clip)
+	var stagger := preload("res://enemies/ravager/tools/bake_stagger.gd").bake(library.get_animation(&"idle"))
+	library.add_animation(&"stagger", stagger)
 	var err := ResourceSaver.save(library, OUTPUT)
 	print("[Ravager] Saved %d clips (%s)" % [library.get_animation_list().size(), error_string(err)])
 	quit(0 if err == OK else 1)

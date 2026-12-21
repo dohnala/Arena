@@ -6,6 +6,7 @@ Start with [AGENTS.md](../AGENTS.md) (rules and commands). Then read what your t
 |---|---|
 | [status-and-roadmap.md](status-and-roadmap.md) | You need the vision, what works, what is partial, known bugs, or what comes next |
 | [architecture.md](architecture.md) | You need the folder layout, scene trees, startup flow or who owns what |
+| [combat-feel.md](combat-feel.md) | You need the playable combat baseline, Roll examples, feedback rules or future combat ideas |
 | [gameplay-and-combat.md](gameplay-and-combat.md) | You change the player, attacks, animation, enemies, AI, spawning, effects or HUD |
 | [multiplayer.md](multiplayer.md) | You add state, an RPC, a spawned object or anything that must look the same on every machine |
 | [conventions.md](conventions.md) | You write GDScript, shaders or scenes |

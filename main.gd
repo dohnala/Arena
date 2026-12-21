@@ -2,6 +2,7 @@ extends Node
 ## Root of the game scene: camera target, stats overlay, the player health
 ## and ability HUDs and display settings.
 ## Only the local player drives camera impulses, including the rendered slam landing.
+## Bind outgoing damage numbers only to that same player's confirmed hits.
 ## Esc (quit_game) is handled globally by the App autoload. Offline, P pauses
 ## (OfflinePause, a temporary stand-in for a pause menu).
 ##
@@ -52,6 +53,7 @@ func _on_player_added(player: Player, is_local: bool) -> void:
 	$Camera.snap_to_target()
 	if DisplayServer.get_name() != "headless":
 		player.impact_confirmed.connect($Camera.play_impact)
+		player.damage_dealt.connect($CombatText/Numbers.show_hit)
 		player.get_node("Pivot/PlayerModel").slam_landed.connect(
 			$Camera.play_impact.bind(Player.Impact.SLAM, Vector3.ZERO))
 	if _health_hud:

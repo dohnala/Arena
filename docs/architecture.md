@@ -65,6 +65,7 @@ Main (main.gd)             HUD creation, loading cover, camera target, 3D scale
 ├─ Players                 spawned players, each named after its peer id
 ├─ PlayerSpawner           creates and removes players, decides who sees them
 ├─ Camera                  camera.tscn: CameraRig → CameraPivot → Camera3D
+├─ CombatText              Numbers projects local outgoing damage above enemy bars
 └─ AncientTemple           the level
 ```
 
@@ -82,7 +83,7 @@ AncientTemple
 ├─ Bottom       the dark rock mass under the floor
 ├─ Navigation   NavigationRegion3D using navigation_mesh.tres
 └─ Enemies
-   ├─ Single    one Ravager for audio testing
+   ├─ Single    one Temple Husk and one Ravager
    └─ Spawner   disabled for review, four Marker3D spawn points retained
 ```
 
@@ -145,7 +146,7 @@ TempleHusk (CharacterBody3D, temple_husk.gd, group "enemies")
 | Layer | Value | Who |
 |---|---|---|
 | 1 | `1 << 0` | Level: floor, walls, props |
-| 2 | `1 << 1` | Players: collide with the level and each other |
+| 2 | `1 << 1` | Players: collide with the level and grounded blockers. Teammate pairs are exempt. |
 | 3 | `1 << 2` | Enemies: collide with the level and each other |
 
 Players and husks pass through each other on purpose. The layers aren't named in the project settings; the constants are

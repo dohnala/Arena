@@ -61,7 +61,7 @@ pack. Big enemies may block.
 ## Staggers only
 
 **Protected.** Pushback, flinch and hit freeze were built, tested and removed at the owner's request. Only staggers remain,
-with the unstoppable rule as the counterweight. Hits still carry a "knockback" strength, used only to tell heavy from light.
+with poise and a protected recovery period in the Phase 5B.7b Husk trial. Hit strength selects the reaction.
 
 ## Trails along baked arcs
 
@@ -102,7 +102,7 @@ by tick, and visual cues on clients only. The design isn't approved.
 4. `Player.simulate()` and its separation from `PlayerModel`
 5. Combo, special and charge rules, and how they feel (timings, speeds, distances)
 6. The hit model (`AttackHits`) and targeting (`AttackTargeting`)
-7. Husk staggers and the unstoppable rule
+7. Husk staggers and poise recovery
 8. Camera angle, follow behaviour and dead zones
 9. The animation and Tripo pipelines, including the humanoid retargeting
 10. The look of finished effects and the HUD

@@ -2,7 +2,10 @@ class_name Ravager
 extends EnemyBody
 ## Confirmed wounds pair stone chips and sparks with steel clashes at the same hit height.
 ## A delayed pain voice follows the same severity without changing the combat state.
-## On aggro, face the target and roar before pursuit. EnemyBody cues the rendered voice.
+## All hits wear down poise. A grounded Charge or Slam breaks it and cancels
+## the current action. The shared recovery clock drives the whole stagger clip.
+## Announce the opening once per viewer from the displayed poise transition.
+## Only roar on safe first contact. A rush or damage cuts straight to pursuit.
 ## Breaths and growls share that voice during idle and pursuit. Rendered run
 ## contacts trigger quiet stone steps and optional delayed armour movement.
 ## Swipe effort and air movement follow the rendered clip even on a miss.
@@ -29,13 +32,14 @@ extends EnemyBody
 ## Each viewer alternates complete Fallen Beast and Shattered Obsidian deaths
 ## across Ravagers. The cry, collapse and shared whoosh use the same index.
 
-enum State { IDLE, RUN, TURN, SWIPE, JUMP, DEAD, ALIGN, ROAR }
+enum State { IDLE, RUN, TURN, SWIPE, JUMP, DEAD, ALIGN, ROAR, STAGGER }
 const LIGHT_IMPACT := preload("res://assets/audio/warrior/ravager_light.wav")
 const HEAVY_IMPACT := preload("res://assets/audio/warrior/ravager_heavy.wav")
 
 const CLIPS: Array[StringName] = [
 	&"idle", &"run", &"turn_left_90", &"turn_right_90",
 	&"attack_swipe_left", &"attack_swipe_right", &"attack_jump", &"die", &"roar",
+	&"stagger",
 ]
 const TAKEOFF := 0.4 # Clip seconds, after the crouch.
 ## Wound sweep values ±1 are horizontal, 0 is a blunt hit.
@@ -234,6 +238,7 @@ var _action: Animation
 var _dissolving := false
 var _glow: ShaderMaterial
 var _airborne := false
+var _was_staggered := false
 var _underfoot: Array[Player] = []
 var _cuts: MoltenCuts
 
@@ -319,6 +324,10 @@ func _process(delta: float) -> void:
 	super(delta)
 	if not _voice or is_dead:
 		return
+	var staggered := max_poise > 0.0 and poise <= 0.0
+	if staggered and not _was_staggered:
+		get_tree().call_group(&"combat_text", &"show_stagger", self)
+	_was_staggered = staggered
 	var clip := _animation.current_animation
 	if _jump_audio_pending:
 		_jump_audio_pending = false
@@ -534,10 +543,18 @@ func _physics_process(delta: float) -> void:
 		return
 	_combo_left = maxf(0.0, _combo_left - delta)
 	_jump_left = maxf(0.0, _jump_left - delta)
+	if _process_poise(delta):
+		_send_state(delta)
+		return
 	_update_target()
 	match state:
 		State.ROAR:
-			_face_during_aggro(delta)
+			if _intro_threatened():
+				_jump_left = maxf(_jump_left, jump_aggro_delay)
+				_idle()
+				_pursue(delta)
+			else:
+				_face_during_aggro(delta)
 		State.SWIPE:
 			_update_swipe()
 		State.ALIGN:
@@ -559,6 +576,32 @@ func _physics_process(delta: float) -> void:
 	_send_state(delta)
 
 
+func _can_break_poise(kind: Player.Impact) -> bool:
+	return not _airborne and kind in [Player.Impact.CHARGE, Player.Impact.SLAM]
+
+
+func _on_poise_broken(_heavy: bool) -> void:
+	if state == State.SWIPE or state == State.ALIGN:
+		_end_swipe_warning()
+		_finish_combo()
+	elif state == State.JUMP:
+		_end_warning()
+		_jump_left = maxf(_jump_left, jump.cooldown)
+		_finish_combo()
+	elif state == State.ROAR:
+		_jump_left = maxf(_jump_left, jump_aggro_delay)
+	_roar_pending = false
+	_remaining = 0
+	_finisher = false
+	var duration := _animation.get_animation(_clip(&"stagger")).length
+	_begin(State.STAGGER, &"stagger", duration / stagger_duration)
+
+
+func _on_stagger_finished() -> void:
+	_repath_left = 0.0
+	_idle()
+
+
 func _target_changed() -> void:
 	if not target:
 		_engaged = false
@@ -577,9 +620,10 @@ func _target_changed() -> void:
 func _pursue(delta: float) -> void:
 	if _roar_pending and target:
 		_roar_pending = false
-		_begin(State.ROAR, &"roar", roar_speed)
-		_face_during_aggro(delta)
-		return
+		if _try_intro():
+			_begin(State.ROAR, &"roar", roar_speed)
+			_face_during_aggro(delta)
+			return
 	if not target:
 		_stand()
 		_idle()
@@ -633,6 +677,11 @@ func _begin(next: State, clip: StringName, speed: float) -> void:
 
 ## Both the server and remote playback enter clips here.
 func _start_clip(clip: StringName, blend: float) -> void:
+	if clip == &"stagger" and _voice:
+		# The breaking hit already plays its heavy impact and pain voice.
+		_voice.stop()
+		_swing.stop()
+		_jump_flight.stop()
 	_jump_audio_pending = clip == jump.clips[0] and _jump_flight != null
 	_effort_at = -1.0
 	_swing_at = -1.0
@@ -859,7 +908,7 @@ func _end_warning(landed := false) -> void:
 
 
 func _finished(_clip_name: StringName) -> void:
-	if is_dead or not multiplayer.is_server():
+	if is_dead or not multiplayer.is_server() or state == State.STAGGER:
 		return
 	match state:
 		State.ROAR:

@@ -13,7 +13,7 @@ Everything here is implemented unless it says otherwise. Numbers are the values 
 | Charge | Q | Circle | `attack_charge` |
 | Ability tooltips | Hover | Touchpad, then d-pad | `ability_info` |
 | Stats text | F3 | | `toggle_fps` |
-| Enemy debug tint | F4 | | read in `EnemyDebug`, no input action |
+| Enemy poise and stagger | F4 | | local debug display, off by default |
 | Quit | Esc | | `quit_game` |
 
 ## Player
@@ -23,6 +23,10 @@ Everything here is implemented unless it says otherwise. Numbers are the values 
 `Player.simulate()` advances a player by exactly one physics tick from one input. The server, the owner's prediction and
 replays after a correction all run it, so it must give the same result each time. The rules are in
 [multiplayer.md](multiplayer.md#changing-the-player-simulation).
+
+Warriors can cross and occupy the same space. Each joining Warrior adds
+mutual collision exceptions with existing teammates. Walls and grounded
+Ravagers still block movement. Enemy attacks can still hit overlapping players.
 
 Each tick updates cooldowns and facing, then starts at most one action. A ready roll takes
 priority over charge, then Ground Slam, then primary. Unavailable actions yield to the next
@@ -46,10 +50,15 @@ eligible press. Rolls, charge travel and airborne leaps remain committed.
 |---|---|
 | Health | 50 |
 | Speed, acceleration, deceleration | 10 m/s, 70, 80 m/s² |
-| Roll | 0.55 s (`player.tscn` overrides the script's 0.18), about 8.8 m from the clip, 2 s cooldown |
-| Damage | 2–3 per hit, all attacks |
+| Roll | 0.42 s (26 physics ticks at 60 Hz), 6.5 m unobstructed, 2 s cooldown |
+| Base damage | 2–3 before attack modifiers. See [combat feel](combat-feel.md) for per-target ranges. |
 
-A roll has **no invulnerability**: `take_damage()` doesn't check it.
+Roll scales the clip's movement curve to `dash_distance` at the final sampled
+pose. `dash_duration` controls both playback and commitment. The server
+ignores damage during the first 150 ms
+(`dash_invulnerability`, ticks 1–9 at 60 Hz), even against a wall. A buffered
+roll gains protection only when it starts. A dodged hit produces no contact
+sound, blood, camera impact or damage vignette. Aggro and collision stay active.
 
 On entry to the rendered Dash animation, PlayerModel plays one of the three
 approved roll sounds (D1–D3). It independently adds R1 or R2 on 40% of rolls.
@@ -109,10 +118,23 @@ The source mix targets −28 dBFS RMS for slashes and −26 for spins, as auditi
 - The finisher is picked by hashing the player id and attack number, not by a random generator, so every machine agrees.
 - Every clip is stretched to `attack_duration` (1 s).
 - Hold primary to repeat the combo at the same cadence as timed taps. Each automatic swing uses current aim and locks it for that swing. Release finishes the current swing and preserves deliberate queued taps.
-- Holding resumes from the opener after a roll, charge or Ground Slam landing. Buffered actions take priority. Disable `PlayerInput.hold_to_attack_enabled` locally for taps only.
+- Rolling during a primary swing saves the next step if the damage window
+  finished, even on a miss. Otherwise it saves the interrupted step.
+  Hold primary, buffer a new tap near the end of Roll, or tap within
+  `roll_combo_window` (500 ms, 30 ticks at 60 Hz) after Roll to resume.
+  Roll clears the old queued tap. Without input nothing fires.
+  Expiry, Charge, Ground Slam and death clear the saved step.
+- Holding resumes from the opener after Charge or Ground Slam landing. Buffered actions take priority. Disable `PlayerInput.hold_to_attack_enabled` locally for taps only.
 - A press in the last `combo_input_window` (0.2 s) before the hit is done, or later, queues the next attack. Earlier presses are ignored.
-- `attack_speed` (1.5 per second) sets when a queued attack starts. It never cuts off a hit, which caps it near 3 per second.
+- The base chain interval is 1 / `attack_speed` (1.5/s). Both slashes use
+  `slash_chain_ratio` (0.85) of that interval. Both spins use the full interval.
+  At 60 Hz sustained attacks take 34, 34 and 40 ticks (1.8 s per combo).
+  Chaining waits for the strike to finish. Unchained attacks still last 1 s.
 - All three combo steps can be steered at 60% of run speed (6 m/s, `slash_speed_ratio`). Movement can begin mid-swing.
+  When primary is released with no queued tap, the speed limit rises linearly
+  from 60% to 100% over 150 ms (`attack_movement_recovery_duration`) starting
+  at the chain point. This uses attack elapsed time even if steering starts late.
+  A new swing restores the 60% limit. Normal acceleration and braking still apply.
   The first two slashes use measured stride length and actual travel for leg cadence.
   The hit sector follows the player but keeps the aim supplied with the press. The next swing uses its own aim.
 - Without movement input a primary attack uses the clip's own steps, stopping 0.3 m from enemies.
@@ -148,7 +170,16 @@ audition with the landing placed at 599 ms. Tune `slam_flight_volume_db`,
 ### Charge (Blazing Charge)
 
 - 8 m at 24 m/s, 5 s cooldown. Damages each enemy it passes once, within 0.4 m of the body.
-- Walls and blocking enemies stop it. It can cancel a primary attack.
+- The server uses forward distance at first contact with each expanded enemy
+  circle, including the fraction of the current physics step before contact.
+  Five equal tiers start at 0, 1.6, 3.2, 4.8 and 6.4 m. They deal 120, 140,
+  160, 180 and 200% respectively. Tune `charge_min_damage_percent`,
+  `charge_damage_percent` and `charge_damage_tiers`. A blocked attempt still
+  spends the full cooldown. Stagger strength is independent of distance.
+- Charge sweeps straight ahead and stops at the first blocking contact,
+  including angled walls and grounded Ravagers. Only the completed part of
+  the last step can hit enemies. There is no slide or cooldown refund.
+  Charge can cancel a primary attack.
 
 Each rendered Charge plays one D1–D3 rush and one C1/C2 exertion, both
 without immediate repeats. A short stop against a wall or Ravager fades the
@@ -173,14 +204,28 @@ purpose. Only the server applies damage.
 
 Reach for primary attacks is 2.3 m to the enemy's edge. An enemy's size comes from `get_radius()`.
 
-Hits also carry a "knockback" vector. **It doesn't move anyone.** Its direction and strength only decide staggers:
+Player → Damage exposes percentages of base damage per target. The two slashes
+share 100% (2–3), both spinning finishers use 160% (3–5), Blazing Charge uses
+120–200% (2–6) and Ground Slam uses 300% (6–9). Charge's tooltip shows
+the overall damage range and only the maximum percentage. `get_damage_range()` rounds the
+scaled endpoints before the server rolls uniformly between them, inclusive.
+Tooltips use the same bounds and omit the percentage at 100%. Keep client and
+server builds matched as the Inspector defaults are local to each build.
 
-| Hit | Strength |
-|---|---|
-| Slash | 150 |
-| Finisher | 300 |
-| Special | 350 |
-| Charge | 500 |
+Confirmed nonlethal hits on the server deal fixed poise damage independent of HP damage.
+The impact vector selects wound effects and reaction intensity. It never moves the target.
+
+| Hit | Strength | Poise damage |
+|---|---|---|
+| Slash | 150 | 10 |
+| Finisher | 300 | 30 |
+| Ground Slam | 350 | 50 |
+| Charge (all distances) | 500 | 40 |
+
+EnemyBody owns the meter. To opt in, set max_poise above zero, gate server AI
+with _process_poise(delta) while continuing snapshots, and implement _on_poise_broken
+and _on_stagger_finished for action cleanup and animation. Husk and Ravager opt in.
+Override _can_break_poise to restrict the last point. F4 shows poise and blue stagger locally.
 
 ## Player animation
 
@@ -225,35 +270,42 @@ Small undead guardian, about the player's height. "Small" means players run thro
 
 | Setting | Value |
 |---|---|
-| Health | 20 |
+| Health | 22 |
 | Notices / gives up at | 15 m / 30 m |
 | Walk / run | 0.46 / 3.6 m/s |
 | Turns | 8 rad/s |
 | Attack reach | 1.4 m, 120° |
 | One-hand attack | 2–4 damage, 2 s cooldown, `attack_1` or `attack_2` |
 | Two-hand attack | 5–8 damage, 4 s cooldown, `attack_3` |
-| Stagger | 0.5 s light, 1.1 s heavy |
+| Poise | 30, regenerates 15/s after 1.5 s without poise damage |
+| Stagger | 0.8 s, then full refill and 1.5 s immunity to poise damage |
 
 Behaviour, server only:
 
 ```
 IDLE → player noticed → SCREAM at once → RUN (until it gives up)
         target in reach for 0.5 s and an attack ready → ATTACK → back to the chase
-        hit during a wind-up, or a heavy hit from the front → STAGGER
+        poise depleted from any direction → STAGGER → IDLE
 ```
 
 - Face the target before committing and hold through recovery. All three attacks use
   the same fixed sector as the hit test. The two right-hand claws sweep a line across
   it (1.03 and 1.28 s). The two-handed overhand expands an arc outwards (1.47 s).
   The shared warning reads the clip's hit time and clears on hit, interruption or death.
-- A hit during an attack's wind-up interrupts it. After `max_interrupts` (1) the husk is **unstoppable** until one of its attacks reaches its hit moment. This stops players from locking it.
-- A hit of at least `heavy_impulse` (300) from the front staggers it harder, also outside an attack, but not during an unstoppable wind-up. "Front" is within 100° either side.
+- Only a poise break cancels an active attack. Strength ≥300 selects the heavy animation and grunt.
+  Hits during stagger or immunity still damage health and cannot extend the stagger.
 - An attack's cooldown starts when the attack ends or is interrupted.
 - The hit moment is the clip's `hit_time` metadata. The server reads it from its own `AnimationPlayer`, so **husk animations must keep running on the headless server**.
 - It finds its way on the level's navigation mesh. Re-bake after moving walls or props ([command](godot-and-ziva.md#tools)).
-- F4 tints it: yellow = a hit would interrupt, red = unstoppable, blue = staggered.
-- It screams the moment it notices a player and runs from then on (`scream_delay` 0, the
-  owner's choice). WALK and its clip stay: a non-zero `scream_delay` walks until the scream.
+- F4 shows a white meter below health and a blue tint during stagger.
+- The server decides on an optional scream at first contact. A nonzero
+  `scream_delay` walks first. Starting or skipping consumes the opportunity.
+  A stagger during the scream leads to combat without replaying it.
+- Both species share a 12 s interval between opening cries per physics world
+  (`intro_cooldown`). Suppressed cries never queue. Any living player within
+  10 m (`intro_distance`), or closing at ≥7.5 m/s (`intro_rush_speed`) inside
+  aggro range, skips or interrupts the clip. Damage or losing the target also
+  ends it. Each enemy gets one opportunity even across reacquisition.
 - Death: it falls with `die_backward` when the killing blow pushes it back (a hit from the
   front, or one without a direction) and `die_forward` when hit from behind. The clips keep
   their hips travel, about 1.6 m. Halfway through the fall the ash dissolve starts over
@@ -300,10 +352,7 @@ Attack sounds, layered like the Warrior's (rendered machines only):
   `pain_light_wet_2` (−26 dBFS RMS) for hit_small, heavy `pain_heavy_2`, `pain_heavy_3`
   (−25) for hit_big, random without repeats, trimmed to start on the impact. They
   play when the rendered clip enters a stagger within 0.3 s of its CLIP_STARTS
-  impact, or jumps back more than 0.2 s inside it (a repeat stagger). Tune
-  `pain_volume_db`. Known gap: clients ignore the server's clip phase, so a repeat
-  light stagger replays neither the recoil nor the grunt there (offline and on the
-  host it does).
+  impact. Clients seek to the incoming reaction phase on entry. Tune `pain_volume_db`.
 - Dissolve: at death a dark whoosh (`dissolve_whoosh_1` or `_3`, −28 dBFS RMS, about
   1.9 s, random without repeats) plays from its own player at mid-body as the ash
   crumble starts, halfway through the fall. Tune `dissolve_volume_db`.
@@ -322,17 +371,16 @@ for tests, not placed in any level now.
 
 ### Ravager
 
-Run `main.tscn` offline to fight one Ravager without Temple Husks during audio testing. The animation preview hotkeys are retired.
+Run `main.tscn` offline to fight one Temple Husk alongside one Ravager. The animation preview hotkeys are retired.
 Stage 3 defaults are provisional. Tune the inherited inspector properties and the Swipe and Jump
 `EnemyAttack` resources on `enemies/ravager/ravager.tscn`.
 
-- Entering aggro plants the Ravager facing its target, like the Husk scream.
+- A safe first contact can plant the Ravager for a roar under the Husk rules above.
   The full 5.4 s Mixamo roar plays at `roar_speed` (2×). Ancient Predator A1
   or A2 starts at `roar_cue` (1.5 clip seconds, 0.75 s at default speed).
   EnemyBody shares facing, spatial voice setup and clip timing with the Husk.
-  Each viewer picks the first take randomly and alternates across encounters.
-  Switching directly to another Warrior stays silent. Losing all targets
-  allows a new roar on reacquisition. Death stops playback. Tune
+  Each viewer picks the take randomly. Retargeting and reacquisition stay
+  silent. Skipping or interrupting preserves the jump delay. Death stops playback. Tune
   `roar_volume_db` under Voice. Both approved takes are −23 dBFS RMS.
 - During continuous rendered idle each viewer schedules B2–B4 breaths every
   3–5 s and G1/G2 growls every 8–15 s. Each pool avoids immediate repeats.
@@ -349,7 +397,18 @@ Stage 3 defaults are provisional. Tune the inherited inspector properties and th
   Leaving the run cancels pending armour cues. Large clip seeks skip contacts.
 - Idle until a player comes within 15 m, retain the target to 30 m. Run at 5.5 m/s with playback
   matched to actual ground travel. Pivots over 70 degrees use a 90 degree turn at 3.5x.
-- The 1.05 m radius, 3.7 m high capsule blocks players. Health is 60. No stagger yet.
+- The 1.05 m radius, 3.7 m high capsule blocks players. Health is 50.
+- Ravager has 140 poise. Two slashes and a finisher remove 50, Charge removes
+  40 and Slam removes 50. Only Charge or Slam while the Ravager is grounded
+  can take the last point. Flight continues through hits. Jumping never resets
+  poise. Regeneration starts after 1.5 s without hits at 15 points per second.
+- A break cancels the grounded action and its warning. The existing heavy hit
+  and pain sounds accompany the stagger. The 1.2 s clip scales to the exported
+  stagger duration (1.5 s at 0.8×). Recovery refills poise and protects it for
+  1.5 s. Health damage continues throughout.
+- Each viewer shows “Staggered” in light blue (24 px at 1080p) above the
+  damage numbers once on entering zero poise. It fades over 1.1 s and clears
+  on death or recovery. It works without F4. The Husk has no such label.
 - Plan two or three swipes with a 50% chance each. Pick either starting hand and alternate.
   Each rendered swipe plays E1 or E2 (random first, then alternating) and S4,
   even on misses. The loudest 10 ms of E1/E2 (101/226 ms in) peaks 150 ms
@@ -493,9 +552,11 @@ Effects are visual only, run separately on every machine and switch themselves o
 Each confirmed wound plays a spatial impact at the wound height, even on a
 killing blow. The Ravager uses steel clashes, chosen by the server's heavy flag at
 300 kg·m/s (finishers, Ground Slam and Charge). The Temple Husk plays a gory impact
-per attack, from the Player.Impact the wound carries (protocol 37): `husk_slash`
-(combo slashes, −24 dBFS RMS), `husk_finisher` (combo finishers), `husk_special`
-(Ground Slam) and `husk_charge` (Charge), all −22 dBFS RMS. Other hits fall back to its light or heavy wet cut.
+per attack. The signed sweep in a slash wound selects `husk_slash_1`
+(forehand, sample C, +1) or `husk_slash_2` (backhand, sample 3, −1).
+Both are 24 kHz mono at −24 dBFS RMS. The swing and effort remain separate.
+`husk_finisher`, `husk_special` (Slam) and `husk_charge` remain at −22 dBFS RMS.
+Untyped hits reuse the forehand for light hits and the finisher for heavy hits.
 For both enemy types, `EnemyBody` layers `husk_kill` (1.2 s overkill burst, −21 dBFS RMS) at the
 wound, on top of the hit's own impact and the death cry. Each viewer plays it at
 death: the killing wound arrives just before the health that kills, so no extra
@@ -513,6 +574,18 @@ Death clears the flash before the dissolve. No flash runs on the headless server
 Sword trails follow baked arcs, not the blade, so hand jitter doesn't show.
 
 ## HUD
+
+Main → CombatText → Numbers draws the local player's confirmed outgoing rolls
+in ivory with a dark outline. Each target gets one number per hit, including
+the full roll on a kill. The label starts above the bar at contact and stays
+anchored in the world independently of the enemy. Slashes alternate drift.
+At 1080p slashes rise 27 px and heavy hits rise 30 px.
+Slashes use 36 px for 580 ms, spins and Charge 44 px for 700 ms,
+and Slam 48 px for 700 ms. Scale peaks at 125% after 60 ms, settles by 150 ms
+and shrinks to 75% during the fade. The pool reuses the oldest of 32 entries.
+Older numbers reserve room for their peak size and drift. New hits try nearby
+columns and then extra rows toward the screen interior. They keep their offset
+when earlier numbers expire so they don't snap back.
 
 Local health loss triggers a dark red damage vignette below the HUD. A new hit
 restarts the smooth 267 ms fade at 88% opacity. Initial health and healing do

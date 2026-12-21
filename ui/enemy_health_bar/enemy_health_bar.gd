@@ -12,6 +12,7 @@ extends Node3D
 ## Hits that land before the trail moves add to the same trail, so a fast
 ## combo shows its total damage. Each hit also flashes and shakes the bar.
 ## Healing fills the red bar up smoothly.
+## F4 adds a thin white meter below the same anchor, only for enemies with poise.
 
 ## Bar size in pixels on a 1920x1080 screen (the UI scales with the window).
 @export var bar_width := 85.0
@@ -40,6 +41,7 @@ const SHADER := preload("res://ui/enemy_health_bar/enemy_health_bar.gdshader")
 const EDGE := 1.0
 
 var _bar: Control
+var _poise_fraction := -1.0
 var _material: ShaderMaterial
 var _ratio := 1.0
 var _trail_tween: Tween
@@ -60,6 +62,16 @@ func _ready() -> void:
 	_bar.material = _material
 	_bar.draw.connect(_draw_bar)
 	add_child(_bar)
+
+
+## Both meters share one quad, so even fractional screen positions line up.
+func set_debug_poise(fraction: float) -> void:
+	if fraction == _poise_fraction:
+		return
+	if (fraction < 0.0) != (_poise_fraction < 0.0):
+		_bar.queue_redraw()
+	_poise_fraction = fraction
+	_material.set_shader_parameter("poise_fraction", fraction)
 
 
 ## Shows `current` out of `maximum`. A drop is shown as damage (trail, flash,
@@ -112,7 +124,10 @@ func _kill_tweens() -> void:
 
 ## One quad a little bigger than the bar; the shader draws the bar in it.
 func _draw_bar() -> void:
-	_bar.draw_rect(Rect2(-Vector2.ONE * EDGE, _bar.size + Vector2.ONE * EDGE * 2.0), Color.WHITE)
+	var size := _bar.size + Vector2.ONE * EDGE * 2.0
+	if _poise_fraction >= 0.0:
+		size.y += 7.0 # 2 px gap and 5 px meter
+	_bar.draw_rect(Rect2(-Vector2.ONE * EDGE, size), Color.WHITE)
 
 
 func _update_material() -> void:

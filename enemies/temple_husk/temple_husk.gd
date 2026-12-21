@@ -1,7 +1,10 @@
 class_name TempleHusk
 extends EnemyBody
-## Confirmed wounds pair ichor with wet cuts at the same hit height.
+## Confirmed wounds pair ichor with the attack's impact at the same hit height.
+## The wound's signed sweep selects forehand or backhand on every viewer,
+## even after a miss or when different Warriors hit the same Husk.
 ## EnemyBody cues A3 or B3 without repeats at the start of the rendered scream.
+## Skipping or interrupting the opening scream sends the Husk straight to combat.
 ## Idle groans and the interrupting death cry use the same voice on each viewer.
 ## EnemyBody plays the shared kill and dissolve layers with Husk variation.
 ## Each attack layers a subtle effort (same mouth) and an arm swing that peaks
@@ -35,10 +38,8 @@ extends EnemyBody
 ##     comes within aggro_range.
 ##   WALK: walks after the nearest such player (its target). Unused with the
 ##     default scream_delay of 0: kept for a non-zero delay.
-##   SCREAM: scream_delay after it notices its target (by default at once,
-##     once it isn't attacking), it stands and screams at it, turning to face
-##     it; from then on it is enraged and runs instead of walking, until it
-##     gives up the chase.
+##   SCREAM: optional first-contact warning when there is time to face the
+##     target. Starting it consumes the opportunity even if a hit interrupts it.
 ##   RUN: like WALK, at run_speed.
 ##   ATTACK: once its target has been within attack_radius for attack_delay
 ##     (so a player passing through doesn't get swung at after they're gone),
@@ -49,19 +50,11 @@ extends EnemyBody
 ##     over, or it is interrupted). Then it goes straight on: chases the
 ##     target if it is out of reach, attacks again if one is off cooldown,
 ##     else stands and faces it.
-##   STAGGER: a hit during an attack's wind-up (before it lands) interrupts
-##     it: the attack is lost (its cooldown starts) and the husk reels
-##     back (hit_small) for stagger_time. Only max_interrupts times in a row:
-##     then it is unstoppable (hits don't interrupt) until one of its attacks
-##     lands (reaches its hit moment, whether or not it connects), which
-##     gives the interrupts back. So players can stop it, but not lock it.
-##     A heavy hit (heavy_impulse) from the front staggers it harder (hit_big,
-##     heavy_stagger_time), also when it isn't attacking or is recovering
-##     from an attack that landed; not during an unstoppable wind-up.
+##   STAGGER: only a poise break cancels an attack and starts its cooldown.
+##     EnemyBody holds movement for the reaction and prevents repeat breaks.
 ## A target that gets further than leash_range is dropped; with no other
 ## player within aggro_range it calms down (no longer enraged) and idles.
-## Debug view (EnemyDebug, F4): tinted yellow in an attack wind-up a hit
-## would interrupt, red while unstoppable, blue while staggered.
+## F4 shows poise and blue stagger through EnemyBody.
 ## The walk and run clips play at the speed it moves, so the feet don't
 ## slide. It finds its way to its target over the level's navigation mesh
 ## (a NavigationRegion3D baked with tools/navigation/bake_navigation.gd), so
@@ -84,15 +77,12 @@ enum State { IDLE, WALK, SCREAM, RUN, ATTACK, STAGGER }
 
 ## The animation library's name in the AnimationPlayer.
 const LIBRARY := &"husk"
-## The sword's impact on it, one take per Warrior attack (Player.Impact):
-## gory bone-and-flesh hits, each played at a slightly varied pitch. Any
-## other hit falls back to the light or heavy wet cut.
-const SLASH_IMPACT := preload("res://assets/audio/warrior/husk_slash.wav")
+## Untyped hits reuse the forehand or finisher impact.
+const FOREHAND_IMPACT := preload("res://assets/audio/warrior/husk_slash_1.wav")
+const BACKHAND_IMPACT := preload("res://assets/audio/warrior/husk_slash_2.wav")
 const FINISHER_IMPACT := preload("res://assets/audio/warrior/husk_finisher.wav")
 const SLAM_IMPACT := preload("res://assets/audio/warrior/husk_special.wav")
 const CHARGE_IMPACT := preload("res://assets/audio/warrior/husk_charge.wav")
-const LIGHT_IMPACT := preload("res://assets/audio/warrior/husk_light.wav")
-const HEAVY_IMPACT := preload("res://assets/audio/warrior/husk_heavy.wav")
 ## Approved Round 1 voice takes (ElevenLabs), 24 kHz mono.
 const SCREAM_SAMPLES: Array[AudioStream] = [
 	preload("res://assets/audio/temple_husk/scream_a3.wav"),
@@ -117,10 +107,8 @@ const PAIN_HEAVY: Array[AudioStream] = [
 	preload("res://assets/audio/temple_husk/pain_heavy_3.wav"),
 ]
 ## A stagger seen this long (s) after its impact frame (a late join) stays
-## silent. A jump back by more than PAIN_RESTART in the same clip is a new
-## stagger (the server restarts hit_small on a repeat hit).
+## silent. Each break starts a single reaction.
 const PAIN_LATE := 0.3
-const PAIN_RESTART := 0.2
 ## Death falls (clips keep their hips travel: about 1.6 m on the husk).
 const DIE_FORWARD := &"die_forward"
 const DIE_BACKWARD := &"die_backward"
@@ -154,8 +142,7 @@ const IDLES: Array[StringName] = [&"idle_1", &"idle_2"]
 const WALK := &"walk"
 const RUN := &"run"
 const SCREAM := &"scream"
-## Stagger clips: a light one (an interrupted attack) and a heavy one (a
-## heavy hit from the front). Both react to a hit from the front.
+## The hit that breaks poise selects the reaction and its matching grunt.
 const STAGGER := &"hit_small"
 const STAGGER_HEAVY := &"hit_big"
 ## Where each clip starts (clip seconds): the reactions skip their idle
@@ -164,9 +151,6 @@ const STAGGER_HEAVY := &"hit_big"
 const CLIP_STARTS := {&"hit_small": 0.28, &"hit_big": 0.45}
 ## Clips cross-faded in quickly (BLEND_ACTION).
 const ACTIONS: Array[StringName] = [&"scream", &"attack_1", &"attack_2", &"attack_3", &"hit_small", &"hit_big"]
-## A heavy hit counts as from the front within this angle (degrees) either
-## side of where it faces: hit_big only fits those.
-const FRONT_ANGLE := 100.0
 ## How long (s) a spawned husk takes to form once its rift has burned.
 const EMERGE_TIME := 1.4
 
@@ -174,18 +158,9 @@ const EMERGE_TIME := 1.4
 ## its closing rings start 1.6 × further out).
 @export_range(0.2, 3.0, 0.05, "suffix:m") var rift_radius := 0.7
 @export_group("Husk behaviour")
-## Seconds from noticing a player until it screams and starts running: a
-## random time in this range. 0: it screams the moment it notices a player
-## and never walks (the owner's choice); above 0 it walks until then.
+## Walk for a random duration in this range (s) before the optional scream.
+## Zero makes the decision immediately on noticing the player.
 @export var scream_delay := Vector2.ZERO
-## Attacks in a row a player's hits can interrupt (during the wind-up) before
-## it turns unstoppable until one of its attacks lands.
-@export_range(0, 10, 1) var max_interrupts := 2
-## Seconds an interrupted attack leaves it reeling (hit_small).
-@export_range(0.0, 3.0, 0.05, "suffix:s") var stagger_time := 0.7
-## Seconds a heavy hit leaves it reeling (hit_big: thrown back a step, then
-## doubled over).
-@export_range(0.0, 3.0, 0.05, "suffix:s") var heavy_stagger_time := 1.1
 ## Walking speed (m/s). The walk clip plays faster or slower to match, so its
 ## steps keep up with the ground (it walks 0.46 m/s at its own speed).
 @export_range(0.1, 5.0, 0.01, "suffix:m/s") var walk_speed := 0.46
@@ -194,10 +169,6 @@ const EMERGE_TIME := 1.4
 @export var idle_switch_time := Vector2(8.0, 16.0)
 ## Its attacks. A random one of those off cooldown is used.
 @export var attacks: Array[EnemyAttack] = []
-@export_group("Hits")
-## Whether hits stagger it: interrupt its attacks (see max_interrupts) and,
-## when heavy, throw it back (hit_big). Off: hits never stop it.
-@export var stagger := true
 @export_group("Sound variation")
 ## Random pitch for every Husk sound (its voice, steps, attack layers, pain,
 ## dissolve and the sword impacts on it): 1/x..x per play, so repeated
@@ -240,7 +211,7 @@ const EMERGE_TIME := 1.4
 @export_group("")
 ## What it is doing (server).
 var state := State.IDLE
-## Whether it has screamed and runs instead of walking (server).
+## Whether it can run instead of walking (server).
 var enraged := false
 
 ## Seconds left on each attack's cooldown (by index in `attacks`).
@@ -252,16 +223,10 @@ var _attack_clip := &""
 var _attack_landed := false
 ## Seconds until it screams (counting from when it noticed its target).
 var _scream_left := 0.0
-## Interrupts left before it turns unstoppable.
-var _interrupts_left := 0
-## Seconds of stagger left.
-var _stagger_left := 0.0
 var _idle := &""
 var _idle_left := 0.0
 ## Walk speed (m/s) on this body. EnemyBody also stores run speed.
 var _walk_clip_speed := 1.0
-## The debug tint on the model now.
-var _shown_tint := EnemyDebug.Tint.NONE
 ## Sprays ichor out of its wounds; null on a headless server.
 var _ichor: IchorSpray
 var _skin: BaseMaterial3D = null
@@ -299,7 +264,6 @@ func _ready() -> void:
 	_setup_body(LIBRARY, CLIPS)
 	_cooldowns.resize(attacks.size())
 	_cooldowns.fill(0.0)
-	_interrupts_left = max_interrupts
 	if DisplayServer.get_name() != "headless":
 		var mesh := $Body.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 		_skin = mesh.get_active_material(0).duplicate() as BaseMaterial3D
@@ -328,7 +292,8 @@ func _physics_process(delta: float) -> void:
 		return
 	for i in _cooldowns.size():
 		_cooldowns[i] = maxf(_cooldowns[i] - delta, 0.0)
-	_think(delta)
+	if not _process_poise(delta):
+		_think(delta)
 	_send_state(delta)
 
 
@@ -341,50 +306,33 @@ func _process(delta: float) -> void:
 	if _emerging and multiplayer.is_server():
 		emerge_after = maxf(emerge_after - delta, 0.0)
 	super(delta)
-	_show_tint()
 	if _voice and not _emerging:
 		_update_voice(delta)
 
 
-func _follow_clip(clip: StringName, _phase: float) -> void:
+func _follow_clip(clip: StringName, phase: float) -> void:
 	if _animation.current_animation != _clip(clip):
 		_start_clip(clip, BLEND_IDLE if clip in IDLES else BLEND_ACTION if clip in ACTIONS else BLEND_MOVE)
+		if CLIP_STARTS.has(clip) and phase > CLIP_STARTS[clip]:
+			_animation.seek(phase, false)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	EnemyDebug.handle_input(event, get_viewport())
-
-
-## Its combat state for the debug view (server; see EnemyDebug.Tint).
-func debug_tint() -> EnemyDebug.Tint:
-	if state == State.STAGGER:
-		return EnemyDebug.Tint.STAGGERED
-	if stagger and _interrupts_left <= 0:
-		return EnemyDebug.Tint.UNSTOPPABLE
-	if is_interruptible():
-		return EnemyDebug.Tint.INTERRUPTIBLE
-	return EnemyDebug.Tint.NONE
-
-
-## Tints the model by debug_tint() (the server's, on clients) while the
-## debug view is on.
-func _show_tint() -> void:
-	var tint := EnemyDebug.Tint.NONE
-	if EnemyDebug.enabled:
-		tint = debug_tint() if multiplayer.is_server() else _synced_tint as EnemyDebug.Tint
-	if tint == _shown_tint:
-		return
-	_shown_tint = tint
-	var overlay := EnemyDebug.overlay_for(tint)
-	for mesh: MeshInstance3D in $Body.find_children("*", "MeshInstance3D", true, false):
-		mesh.material_overlay = overlay
+## Use the same signed sweep convention as the Ravager's blade cuts.
+func take_slash(amount: float, away: Vector3, impulse: float, _player_y: float, clip: StringName, _hit: int) -> void:
+	var push := away * impulse
+	if clip == Player.OPENER_CLIP or clip == Player.SECOND_CLIP:
+		take_damage(amount, push, Player.Impact.SLASH, -1 if clip == Player.SECOND_CLIP else 1)
+	elif clip == &"attack_jump":
+		take_damage(amount, push, Player.Impact.SLAM)
+	else:
+		take_damage(amount, push, Player.Impact.FINISHER)
 
 
 ## Damage the husk takes (never below 0). `push`: the hit's knockback
 ## (direction × impulse, kg·m/s): which way it was hit and how hard (see
 ## heavy_impulse). On the server, every hit sprays ichor from the wound
-## (IchorSpray, on every machine), and may stagger it (see STAGGER).
-func take_damage(amount: float, push := Vector3.ZERO, kind := -1) -> void:
+## (IchorSpray, on every machine). Poise is applied separately on confirmed damage.
+func take_damage(amount: float, push := Vector3.ZERO, kind := -1, sweep := 0) -> void:
 	if not multiplayer.is_server() or amount <= 0.0 or is_dead or _emerging:
 		return
 	push.y = 0.0
@@ -392,30 +340,9 @@ func take_damage(amount: float, push := Vector3.ZERO, kind := -1) -> void:
 	# Away from the blow; a hit without a direction comes from the front.
 	var away := push.normalized() if push.length_squared() > 0.0001 else global_basis.z
 	var wound := randf_range(0.45, 0.65) * height
-	_wound(away, wound, heavy, 0, kind)
+	_wound(away, wound, heavy, sweep, kind)
 	_last_away = away
 	health -= amount
-	if is_dead or not stagger:
-		return
-	if state == State.ATTACK:
-		_try_interrupt(heavy and _from_front(push))
-	elif heavy and _from_front(push):
-		_stagger(true)
-
-
-## Whether a hit pushing along `push` came from in front of it (within
-## FRONT_ANGLE), i.e. pushes it backwards.
-func _from_front(push: Vector3) -> bool:
-	if push.length_squared() < 0.0001:
-		return false
-	var forward := -global_basis.z
-	forward.y = 0.0
-	return forward.normalized().dot(-push.normalized()) >= cos(deg_to_rad(FRONT_ANGLE))
-
-
-## Whether a hit now would interrupt it.
-func is_interruptible() -> bool:
-	return stagger and state == State.ATTACK and not _attack_landed and _interrupts_left > 0
 
 
 #region Behaviour (server)
@@ -430,25 +357,23 @@ func _think(delta: float) -> void:
 			_update_attack()
 			return
 		State.SCREAM:
-			_face_during_aggro(delta)
-			return
-		State.STAGGER:
-			_stand()
-			_stagger_left -= delta
-			if _stagger_left <= 0.0:
-				# Straight on from here, like after an attack (no idle first).
-				_set_state(State.IDLE)
-			return
+			if not _intro_threatened():
+				_face_during_aggro(delta)
+				return
+			_set_state(State.IDLE)
+			_start_idle(IDLES.pick_random())
 	if target == null:
 		_stand()
 		_set_state(State.IDLE)
 		_update_idle(delta)
 		return
 	if not enraged and _scream_left <= 0.0:
-		_stand()
-		_set_state(State.SCREAM)
-		_play(SCREAM, BLEND_ACTION)
-		return
+		enraged = true
+		if _try_intro():
+			_stand()
+			_set_state(State.SCREAM)
+			_play(SCREAM, BLEND_ACTION)
+			return
 	var to_target := _flat_to(target)
 	# Close enough: stop and attack once it has been for attack_delay and
 	# can, else wait facing the target.
@@ -528,7 +453,6 @@ func _update_attack() -> void:
 		return
 	_end_swipe_warning()
 	_attack_landed = true
-	_interrupts_left = max_interrupts
 	# Right-hand sweep, descending claw, or two-handed downward slam.
 	var swing := Vector3(0, -1.0, -0.65)
 	if _attack_clip == &"attack_1":
@@ -538,30 +462,16 @@ func _update_attack() -> void:
 	_strike(attacks[_attack], swing)
 
 
-## A hit during an attack. In the wind-up it interrupts it while it has
-## interrupts left (`heavy`: a heavy hit from the front, staggering it
-## harder). In the recovery, after the attack landed, only a heavy hit does
-## (without using an interrupt).
-func _try_interrupt(heavy: bool) -> void:
-	if _attack_landed:
-		if heavy:
-			_end_attack()
-			_stagger(true)
-		return
-	if not is_interruptible():
-		return
-	_interrupts_left -= 1
-	_end_attack()
-	_stagger(heavy)
-
-
-## Reels from a hit: hit_small for stagger_time, or (`heavy`) hit_big for
-## heavy_stagger_time, each from its impact (CLIP_STARTS).
-func _stagger(heavy: bool) -> void:
-	_in_reach_time = 0.0
-	_stagger_left = heavy_stagger_time if heavy else stagger_time
+func _on_poise_broken(heavy: bool) -> void:
+	if state == State.ATTACK:
+		_end_attack()
 	_set_state(State.STAGGER)
 	_play(STAGGER_HEAVY if heavy else STAGGER, 0.08)
+
+
+func _on_stagger_finished() -> void:
+	_set_state(State.IDLE)
+
 
 
 func _update_idle(delta: float) -> void:
@@ -589,7 +499,6 @@ func _on_animation_finished(_name: StringName) -> void:
 			_end_attack()
 			_set_state(State.IDLE)
 		State.SCREAM:
-			enraged = true
 			_set_state(State.IDLE)
 			_start_idle(IDLES.pick_random())
 
@@ -607,9 +516,6 @@ func _start_clip(clip: StringName, blend: float) -> void:
 
 func _play_death() -> void:
 	_end_swipe_warning()
-	_shown_tint = EnemyDebug.Tint.NONE
-	for mesh: MeshInstance3D in $Body.find_children("*", "MeshInstance3D", true, false):
-		mesh.material_overlay = null
 	if _voice:
 		_say(_death_cry)
 	_animation.speed_scale = 1.0
@@ -668,17 +574,17 @@ func _set_hit_flash(strength: float) -> void:
 	_skin.emission_energy_multiplier = 0.55 * strength
 
 
-func _show_wound(away: Vector3, wound: float, heavy: bool, _sweep: int, kind := -1) -> void:
+func _show_wound(away: Vector3, wound: float, heavy: bool, sweep: int, kind := -1) -> void:
 	_last_away = away
 	if _impacts.is_empty():
-		for sample: AudioStream in [SLASH_IMPACT, FINISHER_IMPACT, SLAM_IMPACT, CHARGE_IMPACT]:
+		for sample: AudioStream in [FOREHAND_IMPACT, BACKHAND_IMPACT, FINISHER_IMPACT, SLAM_IMPACT, CHARGE_IMPACT]:
 			_impacts.append(_varied(sample, impact_pitch_variation))
-	var sound: AudioStream = HEAVY_IMPACT if heavy else LIGHT_IMPACT
+	var sound: AudioStream = _impacts[2] if heavy else _impacts[0]
 	match kind:
-		Player.Impact.SLASH: sound = _impacts[0]
-		Player.Impact.FINISHER: sound = _impacts[1]
-		Player.Impact.SLAM: sound = _impacts[2]
-		Player.Impact.CHARGE: sound = _impacts[3]
+		Player.Impact.SLASH: sound = _impacts[1] if sweep < 0 else _impacts[0]
+		Player.Impact.FINISHER: sound = _impacts[2]
+		Player.Impact.SLAM: sound = _impacts[3]
+		Player.Impact.CHARGE: sound = _impacts[4]
 	_play_impact(sound, wound)
 	if _ichor:
 		_ichor.burst(global_position + Vector3.UP * wound - away * radius * 0.8, away, heavy)
@@ -741,7 +647,7 @@ func _varied(sample: AudioStream, pitch := -1.0) -> AudioStreamRandomizer:
 func _update_voice(delta: float) -> void:
 	var clip := StringName(String(_animation.current_animation).get_slice("/", 1))
 	var time := _animation.current_animation_position
-	if CLIP_STARTS.has(clip) and (clip != _shown_clip or time < _shown_time - PAIN_RESTART):
+	if CLIP_STARTS.has(clip) and clip != _shown_clip:
 		if time - CLIP_STARTS[clip] < PAIN_LATE:
 			_say(_pains[1 if clip == STAGGER_HEAVY else 0], pain_volume_db)
 	if clip != _shown_clip:

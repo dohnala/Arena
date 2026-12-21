@@ -29,8 +29,8 @@ hit_sound = ExtResource("7_hit_heavy")
 script = ExtResource("1_husk")
 aggro_range = 15.0
 leash_range = 30.0
-max_interrupts = 1
-stagger_time = 0.5
+max_health = 22.0
+max_poise = 30.0
 turn_speed = 8.0
 attacks = Array[ExtResource("4_attack")]([SubResource("Resource_one_hand"), SubResource("Resource_two_hand")])
 

@@ -44,6 +44,27 @@ and a `SteamLobbyService` without changing game code. Neither exists yet.
 | `INTERPOLATED` | Other clients | Shows snapshots 6 ticks in the past, blended |
 
 A snapshot is `[server tick, last input used] + Player.get_sim_state()`.
+Protocol 45 appends the saved primary combo step and remaining post-roll
+time to simulation state at indices 31 and 32. The server and both local
+clients agreed on Slash 1 → Slash 2 → Roll → finisher with held input
+and with a delayed tap from the late joiner at 100 ms simulated RTT.
+
+Protocol 44 uses the shorter 6.5 m Roll over 0.42 s for server movement
+and prediction. Two local clients including a late joiner with 100 ms
+simulated RTT matched the server's end positions and cooldowns.
+
+Protocol 43 stops Charge on the first blocking contact. Earlier clients
+would predict sliding along walls. Input and snapshot formats are unchanged.
+
+Protocol 42 removes teammate blocking on every peer. New Warriors register
+mutual collision exceptions in `Player._ready()`. Older clients would predict
+false stops against delayed remote poses. Packet formats are unchanged.
+
+Protocol 41 adds reliable authority-only `Player._rpc_damage_number`. After a
+confirmed health decrease the server sends the untruncated roll, world anchor,
+attack kind and drift only to the attacking peer. No prediction, history or
+snapshot playback generates text. No enemy node needs to survive delivery.
+
 Protocol 35 adds an unreliable, authority-only Player RPC for cosmetic impact
 feedback. The server sends the kind and world direction to the affected owner
 once per swing or charge on first contact, and to the victim on damage.
@@ -88,7 +109,7 @@ and remote interpolation are unchanged.
 - The server runs enemy AI, movement and damage. Clients use the interpolated Ravager jump
   clip and phase to suspend player blocking in flight. Each side checks local overlap at
   impact so a player already underneath can move clear during prediction or simulation.
-- Protocol 19 `EnemyBody` updates carry server tick, position, yaw, clip, speed, debug tint and clip time. Ravager uses the time to join mid-action. Husk retains its own blend and reaction starts. Clients show them 7 ticks in the past.
+- Protocol 46 `EnemyBody` updates carry server tick, position, yaw, clip, speed, poise fraction (replaces debug tint) and clip time. Ravager actions and Husk stagger reactions use clip time on entry. Clients show them 7 ticks in the past. F4 is local. Only the server resolves breaks and immunity.
 - Protocol 21 combines Husk and Ravager wounds in one reliable event for current viewers. It sends the blow direction in the enemy's frame, height, heavy flag and signed sword sweep (zero for no cut). A missed burst cannot be reconstructed from a later snapshot. Each machine draws its own debris. Health sync stays independent and late joiners skip past wounds.
 - Protocol 22 uses sweep 2 for Ground Slam's downward cut. Primary swings keep ±1.
 - Protocol 23 adds Ravager's reliable `_rpc_warning`. The server sends the landing
@@ -132,6 +153,114 @@ Spawned objects use a visibility filter so nothing is sent to a client whose are
 - Release exports use the address in `network_local.cfg`. That file is git-ignored: **never print, commit or document its contents.**
 
 ## Testing
+
+Husk primary contacts reuse the signed sweep in the existing reliable
+wound event. Forehand is +1 and backhand is −1. Each viewer follows the
+confirmed swing, independent of previous hits. Protocol 47 is unchanged.
+
+Phase 5B.6d, protocol 47. Two clean local dedicated sessions used injected
+gamepad input on two rendered clients. The late client used a loopback relay
+with 50 ms delay each way. Enemy AI was disabled. Both players held primary
+through Roll, resumed by tap inside and outside the window, buffered a tap
+during Roll, and rolled early and late in a spin. The server and owners agreed
+on the resumed steps and observers saw the corresponding attacks. Two server
+damage calls of 1 HP each on ticks 1, 9 and 10 per Roll left both players at
+44/50 after three rolls per session. Final sampled owner positions were within
+3.5 cm of the server. This was a spot check, not a bound on corrections.
+
+An initial run with a reconnect during startup was excluded. The late viewer
+logged an out-of-tree camera transform read at disconnect. Retest disconnects
+in multiplayer work. Offline at 60 Hz, taps nine ticks early and 30 ticks
+after recovery resumed the saved step. Ten ticks early expired, and tick 31
+started the opener. Both spin variants followed the last damage window rule.
+
+Phase 5B.7f kept protocol 47. The Ravager announces displayed zero poise
+locally to the combat text group. This shares the opening with teammates
+without revealing their damage numbers. A dedicated server with two rendered
+clients (one joining late with 100 ms relay RTT) showed one label per viewer
+for one break despite a follow-up hit. Only the late viewer enabled F4.
+Confirmed hits were injected on the server. As with the animation, a client
+missing every snapshot during a break will miss the announcement.
+
+Phase 5B.7e, protocol 47, appends Ravager stagger at clip index 9.
+Existing enemy snapshots carry its phase, speed and poise. The server
+decides break eligibility from hit kind and airborne state. A dedicated
+server and two rendered clients, one joining late with 50 ms relay delay
+each way, showed the 0.8× stagger and refill after controlled hits from
+both players. Player simulation was exercised separately offline.
+
+Phase 5B.7c, protocol 46. The built-in fake lag queues player inputs and
+player snapshots only. Enemy state uses separate unreliable ordered updates.
+Health arrives independently and can lead the interpolated bar and reaction.
+
+- Three local dedicated sessions with two rendered clients and a late
+  100 ms fake-lag joiner showed both breaks on both clients in every run.
+  The newest observed enemy tick sometimes advanced by 28–32 ticks at
+  startup. This measurement alone cannot distinguish batching from loss.
+- A temporary loopback relay instead delayed all late-client traffic by
+  50 ms each way. Controlled hits showed depletion, recovery and regeneration.
+  A second run showed a light break during entry and a later heavy break.
+  These tests injected confirmed server hits from both players, bypassing input.
+- Suppressing Husk snapshots across a full 800 ms break in a separate test
+  reproduced the stale full meter and missing reaction despite health loss.
+  Both clients recovered and displayed the next break. The earlier intermittent
+  miss remains unexplained. Trace send, receive and playback ticks before
+  changing delivery. Avoid replaying an expired break after recovery.
+
+Phase 5B.6b uses the server's existing Roll clock, with no new packet fields
+or client damage prediction. Two local clients, including a late joiner with
+100 ms simulated RTT, received matching health after controlled Husk and
+Ravager strikes on Roll ticks 1, 9 and 10. Only tick 10 damaged the rolling
+player. The stationary teammate took all six hits.
+In two rapid paired-strike runs the unreliable cosmetic impact events varied
+in count (5/6 then 2/6 for the stationary client, 2/2 then 0/2 for the
+rolling client). Health matched in both. Investigate separately if noticeable.
+
+Phase 5B.4c used a local server with two rendered clients, the second joining
+late with 100 ms simulated RTT. Each took a turn charging through a Husk
+and teammate into a grounded Ravager. With base damage fixed at 10 and AI
+paused but transforms synchronized, both clients saw 12 and 20 health lost.
+Only the attacker received numbers. Stop position, cooldown and angled wall
+results matched the server. Keep sending enemy state when freezing test AI.
+
+With live AI, the lagged client predicted 1.033 m against an approaching
+Ravager versus 0.305 m on the server. Position reconciled and both agreed
+on 4 damage. The initial local stop can overshoot an interpolated moving
+blocker. This test measured the physics position, not rendered displacement.
+
+Phase 5B.4b used a local dedicated server and two rendered clients with
+staggered joins. Both predicted the server's angled wall stop positions and
+cooldowns, including a first-tick stop with 100 ms simulated RTT.
+
+Phase 5B.2c reproduced a temporary local stop behind a moving teammate.
+Local dedicated server, two staggered rendered clients, trailing client with
+100 ms simulated RTT, enemy AI disabled. Start 1.45 m apart along camera
+right, move right together, release primary after 20 ticks and movement
+after 68. The trailing client hit the interpolated leader on attack tick 7,
+before recovery, also with a near-zero recovery rate. In one run its speed
+was 0 at tick 43 versus 10 m/s on the server, which saw no player collision.
+Both positions converged after stopping. At 4 m both clients matched 10 m/s
+at tick 43 and the leader's later Ravager collision matched the server.
+
+Phase 5B.2e repeated both trials with protocol 42. The trailing client reached
+10 m/s at tick 43 with zero teammate contacts. A second test used three
+staggered joins with 0, 50 and 100 ms simulated RTT. Two players crossed
+head-on through a stationary teammate. All peers recorded zero player
+contacts. The grounded Ravager and walls still blocked movement.
+
+Phase 5B.1b used controlled simultaneous hits on both enemies with a local
+dedicated server and two rendered clients. Each attacker saw only their own
+rolls, including full overkill damage. The late joiner received no history.
+The server allocated no damage labels. Placement stays local to each client.
+
+Phase 5B.1a used a local dedicated server and two rendered clients with a late
+joiner. Two slashes, one spin, Charge and Slam each hit two targets. The attacker
+displayed all ten rolls in order. The observer and server had zero entries.
+
+Phase 5B.1 used a dedicated server and two headless clients, the second joining
+late with 100 ms simulated lag. Both clients matched server health loss for
+both slashes, a spin, Charge and Ground Slam on the Husk and Ravager. Protocol
+40 is unchanged. Damage rolls remain server-only.
 
 Phase 4C.7 used a headless server and two rendered clients. The second joined
 late with 100 ms simulated lag. Each Warrior performed two Ground Slams.

@@ -3,9 +3,14 @@ extends CharacterBody3D
 ## Shared humanoid enemy body. Each subclass owns its decisions, attack sequence
 ## and death presentation. Only the server moves, chooses targets and hits.
 ## Clients interpolate the body and follow its clip, including late joins.
+## Server-owned poise controls stagger, recovery, immunity and regeneration.
+## Subclasses choose eligible breaking hits, reactions and action cleanup.
 ## Aggro clips share planted facing and a voice cue tied to rendered clip time.
+## The server allows one opening cry per enemy, spaced across the arena.
+## Any living Warrior can close the gap and force an immediate combat response.
 ## The attack selects the Warrior's pain tier, even on a silent impact.
 ## All targets of one strike receive the same contact take. Misses don't advance it.
+## A protected roll counts as a miss for this strike without losing aggro.
 ## Confirmed wounds drive the flash and spatial contact sound. Each enemy
 ## supplies its own material response, independent of the Warrior's swing.
 ## A wound carries the Player.Impact that landed (protocol 37), so an enemy
@@ -67,6 +72,12 @@ signal died
 ## A chased player further than this (m) is given up on. Bigger than
 ## aggro_range, so it doesn't flicker between chasing and idling at the edge.
 @export_range(0.5, 80.0, 0.5, "suffix:m") var leash_range := 16.0
+## Skip or end the opening cry when a Warrior is this close.
+@export_range(0.0, 30.0, 0.5, "suffix:m") var intro_distance := 10.0
+## Only movement toward this enemy counts as rushing it.
+@export_range(0.5, 20.0, 0.5, "suffix:m/s") var intro_rush_speed := 7.5
+## Minimum interval between the starts of introductions in this world.
+@export_range(0.0, 60.0, 0.5, "suffix:s") var intro_cooldown := 12.0
 ## Seconds its target must stay within attack reach before it attacks.
 @export_range(0.0, 3.0, 0.05, "suffix:s") var attack_delay := 0.5
 @export_group("Movement")
@@ -80,8 +91,25 @@ signal died
 @export_range(0.1, 5.0, 0.05, "suffix:m") var attack_radius := 1.4
 ## Width (degrees) of the cone in front of it that its attacks hit.
 @export_range(10.0, 360.0, 1.0, "suffix:°") var attack_arc := 120.0
+@export_group("Poise")
+## Zero disables poise. Enabled enemies lose it on each confirmed hit.
+@export_range(0.0, 1000.0, 1.0, "or_greater") var max_poise := 0.0
+## Uninterrupted time before lost poise starts returning.
+@export_range(0.0, 10.0, 0.05, "suffix:s") var poise_regen_delay := 1.5
+## Points regenerated per second.
+@export_range(0.0, 500.0, 1.0, "suffix:/s") var poise_regen_rate := 15.0
+## Time spent reeling after a break. Hits cannot prolong it.
+@export_range(0.05, 5.0, 0.05, "suffix:s") var stagger_duration := 0.8
+## After recovery, health damage still applies but poise cannot drop.
+@export_range(0.0, 10.0, 0.05, "suffix:s") var stagger_immunity := 1.5
+
+var poise := 0.0
+var _regen_left := 0.0
+var _stagger_left := 0.0
+var _immunity_left := 0.0
+
 @export_group("Hits")
-## Impulse threshold for heavy wound effects and the Husk's heavy stagger.
+## Impulse selects wound effects and the reaction clip, never the break itself.
 @export_range(1.0, 5000.0, 5.0, "suffix:kg·m/s") var heavy_impulse := 300.0
 ## Time from the first rendered frame of a hit to the original material.
 @export_range(0.02, 0.2, 0.005, "suffix:s") var hit_flash_duration := 0.1
@@ -117,6 +145,7 @@ var is_dead := false
 var spawned := false
 ## The player it is after (server); null when idle.
 var target: Player = null
+var _intro_decided := false
 var _last_contact: AudioStream
 @onready var _animation: AnimationPlayer = $Body/AnimationPlayer
 @onready var _skeleton: Skeleton3D = $Body/Armature/GeneralSkeleton
@@ -128,11 +157,10 @@ var _in_reach_time := 0.0
 var _run_clip_speed := 1.0
 ## Server: seconds until the next update to the clients.
 var _sync_left := 0.0
-## Client: the server's updates (position, facing, clip, debug tint), shown
+## Client: the server's updates (position, facing, clip, poise), shown
 ## a little in the past and blended between.
 var _interpolator := SnapshotInterpolator.new()
-## Client: the debug tint the server sent (see debug_tint()).
-var _synced_tint := 0
+var _showing_stagger := false
 ## Server, spawned: whether a peer may get its updates yet (it has the enemy).
 var hears := Callable()
 
@@ -171,6 +199,7 @@ func _setup_body(library: StringName, clips: Array[StringName]) -> void:
 	$CollisionShape3D.position = Vector3(0, height / 2.0, 0)
 	$HealthBar.position = Vector3(0, height + bar_gap, 0)
 	$HealthBar.bar_width = bar_width
+	poise = max_poise
 	health = max_health
 	$HealthBar.set_health(health, max_health, false)
 	if not multiplayer.is_server():
@@ -193,12 +222,15 @@ func _process(delta: float) -> void:
 		rotation.y = _interpolator.yaw
 		var shown: Array = _interpolator.extra
 		_animation.speed_scale = shown[1]
-		_synced_tint = shown[2]
+		poise = shown[2] * max_poise
 		var clip: int = shown[0]
 		if clip >= 0 and clip < _clips.size():
 			_follow_clip(_clips[clip], shown[3])
 	if _voice:
 		_update_aggro_voice()
+	if max_poise > 0.0 and DisplayServer.get_name() != "headless":
+		$HealthBar.set_debug_poise(poise / max_poise if EnemyDebug.enabled else -1.0)
+		_show_stagger(EnemyDebug.enabled and poise <= 0.0)
 
 
 func _setup_aggro_voice(clip: StringName, samples: Array[AudioStream], gain_db: float, cue := 0.0) -> void:
@@ -232,6 +264,35 @@ func _update_aggro_voice() -> void:
 		_voice.play()
 
 
+## Reserve only when the clip can start. Suppressed cries never queue behind
+## a pack mate, and the world keeps the cooldown even if the caller dies.
+func _try_intro() -> bool:
+	if _intro_decided:
+		return false
+	_intro_decided = true
+	var world := get_world_3d()
+	var tick := Engine.get_physics_frames()
+	if tick < int(world.get_meta(&"enemy_intro_ready_tick", 0)) or _intro_threatened():
+		return false
+	world.set_meta(&"enemy_intro_ready_tick", tick + ceili(intro_cooldown * Engine.physics_ticks_per_second))
+	return true
+
+
+func _intro_threatened() -> bool:
+	if not target or health < max_health:
+		return true
+	for player: Player in get_tree().get_nodes_in_group(Player.GROUP):
+		if player.is_dead:
+			continue
+		var offset := _flat_to(player)
+		var distance := offset.length()
+		if distance <= intro_distance:
+			return true
+		if distance <= aggro_range and player.velocity.dot(-offset.normalized()) >= intro_rush_speed:
+			return true
+	return false
+
+
 func _face_during_aggro(delta: float) -> void:
 	_stand()
 	if target:
@@ -253,8 +314,70 @@ func _follow_clip(clip: StringName, phase: float) -> void:
 			_animation.seek(phase, true)
 
 
-func debug_tint() -> EnemyDebug.Tint:
-	return EnemyDebug.Tint.NONE
+func _unhandled_input(event: InputEvent) -> void:
+	EnemyDebug.handle_input(event, get_viewport())
+
+
+func _show_stagger(active: bool) -> void:
+	if active == _showing_stagger:
+		return
+	_showing_stagger = active
+	var overlay := EnemyDebug.stagger_overlay() if active else null
+	for mesh: MeshInstance3D in $Body.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_overlay = overlay
+
+
+## Only accepted hits arrive here. Multiple hits in one tick can break once.
+func damage_poise(amount: float, impulse: float, kind: Player.Impact) -> void:
+	if not multiplayer.is_server() or is_dead or max_poise <= 0.0 or amount <= 0.0:
+		return
+	if _stagger_left > 0.0 or _immunity_left > 0.0:
+		return
+	var floor_value := 0.0 if _can_break_poise(kind) else minf(poise, 1.0)
+	poise = maxf(floor_value, poise - amount)
+	_regen_left = poise_regen_delay
+	_sync_left = 0.0
+	if poise == 0.0:
+		_stagger_left = stagger_duration
+		_in_reach_time = 0.0
+		_on_poise_broken(impulse >= heavy_impulse)
+
+
+## Called by server AI before choosing an action. A break owns movement
+## until recovery, then refills the meter and protects the next response.
+func _process_poise(delta: float) -> bool:
+	if max_poise <= 0.0:
+		return false
+	if _stagger_left > 0.0:
+		_stagger_left -= delta
+		if _stagger_left <= 0.000001:
+			_stagger_left = 0.0
+			poise = max_poise
+			_regen_left = 0.0
+			_immunity_left = stagger_immunity
+			_sync_left = 0.0
+			_on_stagger_finished()
+		_stand()
+		return true
+	if _immunity_left > 0.0:
+		_immunity_left = 0.0 if _immunity_left <= delta + 0.000001 else _immunity_left - delta
+	elif _regen_left > 0.0:
+		_regen_left = 0.0 if _regen_left <= delta + 0.000001 else _regen_left - delta
+	elif poise < max_poise:
+		poise = minf(max_poise, poise + poise_regen_rate * delta)
+	return false
+
+
+func _can_break_poise(_kind: Player.Impact) -> bool:
+	return true
+
+
+func _on_poise_broken(_heavy: bool) -> void:
+	pass
+
+
+func _on_stagger_finished() -> void:
+	pass
 
 
 ## Body radius and height (m), for AttackTargeting.
@@ -319,7 +442,7 @@ func players_in_reach(reach := -1.0, arc := -1.0) -> Array[Node3D]:
 		arc = attack_arc
 	var result: Array[Node3D] = []
 	for player: Player in get_tree().get_nodes_in_group(Player.GROUP):
-		if not player.is_dead and _in_reach(player, reach, arc):
+		if not player.is_dead and not player.is_roll_invulnerable() and _in_reach(player, reach, arc):
 			result.append(player)
 	return result
 
@@ -474,16 +597,16 @@ func _send_state(delta: float) -> void:
 	_sync_left = 1.0 / SYNC_RATE
 	var clip := _clips.find(StringName(String(_animation.current_animation).get_slice("/", 1)))
 	var tick := Engine.get_physics_frames()
-	var tint: int = debug_tint()
+	var fraction := poise / max_poise if max_poise > 0.0 else 0.0
 	for peer in _audience():
-		_rpc_state.rpc_id(peer, tick, position, rotation.y, clip, _animation.speed_scale, tint, _animation.current_animation_position)
+		_rpc_state.rpc_id(peer, tick, position, rotation.y, clip, _animation.speed_scale, fraction, _animation.current_animation_position)
 
 
 ## The server's state at its physics tick `tick`; shown SYNC_DELAY_TICKS
 ## later (see _process()). Phase is in clip seconds for mid-action joins.
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _rpc_state(tick: int, at: Vector3, yaw: float, clip: int, speed_scale: float, tint: int, phase: float) -> void:
-	_interpolator.push(tick, at, yaw, false, false, 0, 0, false, false, [clip, speed_scale, tint, phase])
+func _rpc_state(tick: int, at: Vector3, yaw: float, clip: int, speed_scale: float, fraction: float, phase: float) -> void:
+	_interpolator.push(tick, at, yaw, false, false, 0, 0, false, false, [clip, speed_scale, fraction, phase])
 
 #endregion
 
@@ -550,6 +673,7 @@ func _die() -> void:
 		_flash_remaining = 0.0
 		_flash_peak = 0.0
 	is_dead = true
+	_show_stagger(false)
 	remove_from_group(AttackTargeting.ENEMY_GROUP)
 	died.emit()
 	$CollisionShape3D.set_deferred(&"disabled", true)

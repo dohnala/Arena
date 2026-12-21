@@ -81,7 +81,7 @@ All humanoids are retargeted to Godot's humanoid skeleton (`%GeneralSkeleton`), 
 |---|---|---|
 | `characters/animations/sword_and_shield.res` | 17 Mixamo sources plus `attack_charge` authored in code | Warrior |
 | `enemies/temple_husk/temple_husk_animations.res` | Mixamo zombie clips | Husk |
-| `enemies/ravager/ravager_animations.res` | Mixamo mutant clips | Ravager |
+| `enemies/ravager/ravager_animations.res` | Mixamo mutant clips and a custom stagger | Ravager |
 | `addons/Animation Library[Standard]` | Quaternius, CC0, 46 clips | The sword grip pose |
 
 The Warrior keeps four idles, four directional runs, roll, two slashes, two spin finishers,
@@ -113,6 +113,12 @@ The nine local mutant FBXs in `enemies/animations/mixamo/mutant/` use the standa
 Keep the full clips. The builder removes horizontal jump travel and subtracts the turn pivot
 from hip rotation and position. The server drives these motions and uses the measured hip apex
 for descent timing. Run is in place with speed measured from both planted toes.
+
+The same builder calls `enemies/ravager/tools/bake_stagger.gd` for the tenth
+clip, `ravager/stagger`. It starts and ends at the first idle pose, with
+one right-foot catch step, a low brace and recovery over 1.2 s. The builder
+solves both legs at 60 Hz on the 6× rig. No runtime IK or body travel.
+Edit the pose curves in the baker and rebuild the library to revise it.
 
 Preview clips in `characters/animations/animation_preview.tscn`. Commands are in [godot-and-ziva.md](godot-and-ziva.md#tools).
 
