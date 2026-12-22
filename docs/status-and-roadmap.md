@@ -1,5 +1,8 @@
 # Vision, status and roadmap
 
+Use [Roadmap 1.0](roadmap-1.0.md) to choose and track v1.0 topics.
+This page records implementation details, approvals and known issues.
+
 Development snapshot on 2026-12-20, game version 0.2.0, network protocol 47.
 Labels are explained in [README.md](README.md#how-facts-are-labelled).
 
@@ -98,6 +101,7 @@ Players run, roll and fight undead temple guardians with melee combos in one roo
 
 What the owner has **stated**:
 
+- A [training mode](roadmap-1.0.md#training) with configurable character progression, enemies and difficulty.
 - A game "similar to Hades": its camera, dash, aim assist, health bars and stylised look are the named references.
 - Publishing on Steam, with Steam multiplayer, friends and lobbies. The network code was designed so this can be added.
 - More levels with other themes. Theme-specific assets therefore live inside their level's folder.
@@ -106,8 +110,9 @@ What the owner has **stated**:
 - A system of attributes, buffs, debuffs and abilities.
 - Closed doors that are unlocked and replaced by open ones.
 
-What is **not decided** (ask, don't assume): the core loop (runs, rooms, waves, score), win and lose conditions,
-what happens after death, progression and rewards, story, and whether players ever fight each other.
+The owner wants runs through connected rooms, shops, upgrades and permanent progression.
+Open decisions include wave structure, scoring, win and loss conditions, what happens after death,
+reward rules, story and whether players ever fight each other.
 Today players can't damage each other, because attacks only look for enemies.
 
 ## Implemented
@@ -253,7 +258,7 @@ A moving Ravager produced a temporary 0.73 m correction at 100 ms simulated
 RTT (see multiplayer.md). Deferred by the owner to a dedicated multiplayer
 phase. No gameplay changes in this audit.
 
-The current roadmap covers combat feel only. Phase 5B.5 approved as an audit
+Phase 5B.5 approved as an audit
 only. Slam dealt damage on tick 37 and accepted movement or a buffered roll
 on tick 39.
 

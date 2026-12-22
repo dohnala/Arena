@@ -4,6 +4,7 @@ Start with [AGENTS.md](../AGENTS.md) (rules and commands). Then read what your t
 
 | Document | Read it when |
 |---|---|
+| [Roadmap 1.0](roadmap-1.0.md) | You want to choose the next v1.0 topic, plan its phases or check what remains |
 | [status-and-roadmap.md](status-and-roadmap.md) | You need the vision, what works, what is partial, known bugs, or what comes next |
 | [architecture.md](architecture.md) | You need the folder layout, scene trees, startup flow or who owns what |
 | [combat-feel.md](combat-feel.md) | You need the playable combat baseline, Roll examples, feedback rules or future combat ideas |
